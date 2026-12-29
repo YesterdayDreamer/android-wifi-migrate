@@ -4,7 +4,7 @@ import tkinter as tk
 from tkinter import ttk, font
 from PIL import Image, ImageDraw, ImageTk
 
-BG, PAPER, LINE = '#F4F7F8', '#FFFFFF', '#DBE5E7'
+BG, PAPER, LINE = '#EEF3F5', '#FFFFFF', '#DBE5E7'
 INK, MUTED, FADE = '#142E36', '#556D76', '#789097'
 TEAL, MINT, NAV, ACTIVE = '#087F73', '#E3F6F1', '#122D37', '#224650'
 WARN = '#9C550E'
@@ -46,6 +46,11 @@ def glyph(name, color, size=22, bg=None):
     if name == 'phone':
         box(5, 1, 19, 23, 3)
         line(10, 19, 14, 19)
+    elif name == 'usb':
+        box(6, 8, 18, 17, 3)
+        line(9, 8, 9, 3, 15, 3, 15, 8)
+        line(12, 17, 12, 22)
+        line(9, 12, 15, 12)
     elif name == 'desktop':
         box(1, 3, 23, 18)
         line(12, 18, 12, 21)
@@ -87,9 +92,12 @@ def glyph(name, color, size=22, bg=None):
         line(15, 15, 22, 22)
     elif name == 'box':
         box(2, 2, 22, 22, 5)
-    elif name == 'checked':
+    elif name in ('checked', 'partial'):
         d.rounded_rectangle(pts(2, 2, 22, 22), 4 * k, fill=color)
-        d.line(pts(6, 12, 10, 16, 18, 8), 'white', round(k * 2), joint='curve')
+        if name == 'checked':
+            d.line(pts(6, 12, 10, 16, 18, 8), 'white', round(k * 2), joint='curve')
+        else:
+            d.line(pts(6, 12, 18, 12), 'white', round(k * 2))
     elif name == 'wifi':
         for radius in (14, 10, 6):
             d.arc(pts(12 - radius, 18 - radius, 12 + radius, 18 + radius), 221, 319, color, round(k * 2.25))
@@ -187,6 +195,9 @@ def style_workbench(root):
 
     surface('TButton', PAPER, LINE, '#F0FBF8', MINT, INK, BG, '#E7EDEE')
     surface('Primary.TButton', TEAL, TEAL, '#099082', '#06695E', PAPER, BG, '#E0E9EA', True)
+    surface('White.TButton', PAPER, LINE, '#F0FBF8', MINT, INK, PAPER, '#E7EDEE')
+    surface('Solid.TButton', TEAL, TEAL, '#099082', '#06695E', PAPER, PAPER, '#E5EEEE', True)
+    surface('Badge.TButton', MINT, '#C2E7DE', '#CFF3E9', MINT, TEAL, PAPER, '#E5EEEE', True)
     surface('Hero.TButton', TEAL, TEAL, '#099082', '#06695E', PAPER, '#DEF5EE', '#D3E9E4', True)
     surface('Quiet.TButton', PAPER, PAPER, '#F3FBF9', MINT, TEAL, PAPER, PAPER)
     surface('Link.TButton', BG, BG, MINT, '#D3F1EA', TEAL, BG, BG)
@@ -197,12 +208,22 @@ def style_workbench(root):
         style.configure(n, anchor='w', padding=(12, 12), font=face(11, True))
     style.configure('TEntry', padding=(9, 7), fieldbackground=PAPER)
     style.map('TEntry', bordercolor=[('focus', TEAL)])
-    style.configure('TCombobox', padding=(6, 5), arrowsize=14)
+    style.configure('TCombobox', padding=(9, 7), arrowsize=13, bordercolor='#C6D7DB', arrowcolor=TEAL)
     style.map('TCombobox', fieldbackground=[('readonly', PAPER)])
     line = font.nametofont('TkDefaultFont', root=root).metrics('linespace')
     style.configure(
         'Treeview', rowheight=line + 19, background=PAPER, fieldbackground=PAPER, borderwidth=0, indent=0
     )
+    style.layout(
+        'Treeview.Item',
+        [
+            (
+                'Treeitem.padding',
+                {'sticky': 'nswe', 'children': [('Treeitem.image', {'sticky': '', 'side': 'left'})]},
+            )
+        ],
+    )
+    style.configure('Treeview.Item', padding=(5, 0))
     style.layout('Treeview', [('Treeview.treearea', {'sticky': 'nswe'})])
     style.layout(
         'Treeview.Heading',
@@ -230,14 +251,21 @@ def style_workbench(root):
 
 
 def card(parent, padding=16):
-    border = tk.Frame(parent, bg=PAPER, highlightthickness=1, highlightbackground=LINE)
-    frame = ttk.Frame(border, padding=padding)
+    border = tk.Frame(parent, bg='#D7E3E5')
+    pane = tk.Frame(border, bg=PAPER, highlightthickness=1, highlightbackground=LINE)
+    pane.pack(fill='both', expand=True, pady=(0, 2))
+    frame = ttk.Frame(pane, padding=padding)
     frame.pack(fill='both', expand=True)
     return border, frame
 
 
 def popup(button, options):
-    menu = tk.Menu(
+    # Tk on Windows dispatches the selection *after* tk_popup returns. Keep one
+    # menu per anchor until the next open or until its parent is destroyed.
+    previous = getattr(button, '_menu', None)
+    if previous is not None:
+        previous.destroy()
+    menu = button._menu = tk.Menu(
         button, tearoff=False, bg=PAPER, fg=INK, activebackground=MINT, activeforeground=TEAL, font=face(10)
     )
     for title, callback in options:
@@ -245,13 +273,7 @@ def popup(button, options):
             menu.add_separator()
         else:
             menu.add_command(label=title, command=callback, state='normal' if callback else 'disabled')
-    try:
-        menu.tk_popup(button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())
-    finally:
-        if not menu.winfo_ismapped():
-            menu.destroy()
-        else:
-            menu.bind('<Unmap>', lambda _: menu.after_idle(menu.destroy), add='+')
+    menu.tk_popup(button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())
 
 
 class ScrollPage(ttk.Frame):

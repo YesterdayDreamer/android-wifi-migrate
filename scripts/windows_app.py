@@ -10,6 +10,8 @@ def smoke_test(root):
     import tkinter as tk
     from Crypto.Cipher import AES
     from wifi_migrate.gui import Workbench
+    from wifi_migrate.adb_runtime import adb_version
+    import time
     from wifi_migrate.workflow import convert_run, preview_run
     from wifi_migrate.pdf import export_pdf
 
@@ -17,6 +19,21 @@ def smoke_test(root):
     window.withdraw()
     try:
         app = Workbench(window)
+        bundled = root/'platform-tools'/'adb.exe'
+        if bundled.is_file() and getattr(sys, 'frozen', False):
+            if Path(app.adb_path.get()).resolve() != bundled.resolve():
+                raise RuntimeError('Isolated startup did not select the bundled ADB.')
+            version = adb_version(bundled)  # No ADB server or phone access.
+            app.adb_tool.invoke()
+            deadline = time.monotonic() + 12
+            while app.busy and time.monotonic() < deadline:
+                window.update()
+                time.sleep(.005)
+            dialog = app.adb_dialog
+            if (not dialog or app.busy or dialog.version['text'] != version
+                    or dialog.badge['text'] != '内置 ADB'):
+                raise RuntimeError('Bundled ADB settings did not report the expected version.')
+            dialog.close()
         app.read_done(preview_run(root/'examples/synthetic-settings.xml'))
         app.catalog.set_filter('qr')
         app.catalog.select_all()

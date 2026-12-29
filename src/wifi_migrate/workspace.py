@@ -6,6 +6,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 from . import __version__
 from .home import build_home
+from .adb_ui import source_label
 from .drop import install_drop
 from .skin import BG, PAPER, LINE, INK, MUTED, TEAL, MINT, NAV, ACTIVE, ScrollPage, icon, label, card, popup
 from .scan_ui import ScanPanel
@@ -53,14 +54,30 @@ class Workspace:
         label(self.brand, image=icon(root, 'wifi', '#173F43', 40, '#60DFC0'), bg=NAV).pack(side='left')
         self.name = label(self.brand, 'WiFi Migrate', 14, True, PAPER, NAV)
         self.name.pack(side='left', padx=(10, 0))
+        self.adb_buttons = {}
         self.steps = []
         for i, command in enumerate([self.show_home, self.show_catalog, self.start_transfer]):
             b = ttk.Button(self.nav, style='Nav.TButton', command=command, cursor='hand2')
             self.steps.append(b)
-        self.rail_info = tk.Frame(self.nav, bg=NAV)
-        label(self.rail_info, '本次任务', 9, True, '#94B9BE', NAV).pack(anchor='w')
-        self.rail_summary = label(self.rail_info, '尚未导入', 9, False, '#E4F7F7', NAV, justify='left')
-        self.rail_summary.pack(anchor='w', pady=(8, 16))
+        self.active_bar = tk.Frame(self.nav, bg='#5AE0C0')
+        self.rail_info = tk.Frame(self.nav, bg='#1A3B46', padx=14, pady=13)
+        label(self.rail_info, '本次任务', 9, True, '#99BFC6', '#1A3B46').pack(anchor='w')
+        self.rail_summary = label(
+            self.rail_info, '等待导入备份', 10, True, '#F3FCFC', '#1A3B46', justify='left'
+        )
+        self.rail_summary.pack(anchor='w', pady=(6, 1))
+        self.task_track = tk.Frame(self.rail_info, height=4, bg='#325662')
+        self.task_track.pack(fill='x', pady=(9, 0))
+        self.task_fill = tk.Frame(self.task_track, bg='#5AE0C0')
+        self.adb_tool = ttk.Button(
+            self.nav,
+            style='Nav.TButton',
+            image=icon(root, 'usb', '#B5D0D4', 19),
+            compound='left',
+            text='   配置 ADB',
+            command=self.configure_adb,
+            cursor='hand2',
+        )
         self.tools = ttk.Button(
             self.nav,
             style='Nav.TButton',
@@ -164,7 +181,7 @@ class Workspace:
             self.brand.pack(side='left', padx=12)
             for b in self.steps:
                 b.pack(side='left', padx=2)
-            for b in (self.help, self.tools):
+            for b in (self.help, self.tools, self.adb_tool):
                 b.configure(text='', padding=9)
                 b.pack(side='right', padx=4)
         else:
@@ -174,11 +191,16 @@ class Workspace:
             self.brand.pack(anchor='w', padx=17, pady=(27, 46))
             for b in self.steps:
                 b.pack(fill='x', padx=14, pady=4)
-            for b, text in ((self.help, '   使用帮助'), (self.tools, '   文件与归档')):
+            for b, text in (
+                (self.help, '   使用帮助'),
+                (self.tools, '   文件与归档'),
+                (self.adb_tool, '   配置 ADB'),
+            ):
                 b.configure(text=text, padding=(12, 10))
                 b.pack(side='bottom', fill='x', padx=14, pady=(0, 18 if b is self.help else 4))
-            self.rail_info.pack(side='bottom', anchor='w', padx=25, pady=10)
+            self.rail_info.pack(side='bottom', fill='x', padx=15, pady=14)
         self.sync_steps()
+        self.target_feedback()
 
     def resized(self, event):
         if event.widget is self.root:
@@ -193,17 +215,32 @@ class Workspace:
         selected = 2 if active is self.target_page else 1 if active is self.catalog_page else 0
         for i, b in enumerate(self.steps):
             blocked = self.busy or (i == 1 and not count) or (i == 2 and not self.selection_count)
+            completed = (i == 0 and count) or (i == 1 and self.selection_count)
+            checked = completed and i < selected
             b.configure(
-                text=f'0{i+1}    {titles[i]}',
+                image=icon(self.root, 'check', '#5AE0C0', 19) if checked else '',
+                compound='left',
+                text=('    ' if checked else f'0{i+1}    ') + titles[i],
                 style='Current.TButton' if selected == i else 'Nav.TButton',
                 padding=(12, 8 if self.small else 14),
             )
             b.state(['disabled' if blocked else '!disabled'])
+        active_button = self.steps[selected]
+        self.active_bar.place_forget()
+        if not self.small:
+            self.active_bar.place(in_=active_button, x=0, rely=0.24, relheight=0.52, width=3)
+            self.active_bar.lift()
         if not count:
             self.rail_summary.configure(text='等待导入备份')
         else:
-            self.rail_summary.configure(text=f'网络总数    {count}\n已勾选        {self.selection_count}')
-        for button in (self.tools, self.help):
+            self.rail_summary.configure(
+                text=f'已选 {self.selection_count} / {count} 条', wraplength=self.nav_width - 60
+            )
+        if count and self.selection_count:
+            self.task_fill.place(relwidth=self.selection_count / count, relheight=1)
+        else:
+            self.task_fill.place_forget()
+        for button in (self.tools, self.help, self.adb_tool):
             button.state(['disabled' if self.busy else '!disabled'])
         for button in (self.return_button, self.merge_button):
             if not count:
@@ -228,7 +265,7 @@ class Workspace:
         elif page is self.catalog_page:
             self.status.set('勾选需要的网络，按空格切换选择。点击网络名称可查看详情。')
         elif page is self.source_page:
-            self.status.set('请在旧手机开启 USB 调试，并允许此电脑连接。')
+            self.status.set('不连接手机也可打开电脑上的备份。仅使用 USB 取回文件时才需要 ADB。')
         self.sync_steps()
         self.show_device_tools()
 
@@ -276,7 +313,7 @@ class Workspace:
             ('打开备份文件…     Ctrl+O', lambda: self.choose_input(preview=True)),
             ('打开 WLAN 文件夹…', self.choose_directory),
         ]
-        if self.catalog and self.tabs.current is self.catalog_page:
+        if anchor and self.catalog and self.tabs.current is self.catalog_page:
             c = self.catalog
             items = [
                 ('导出勾选的网络和二维码…', c.export_selected if c.checked else None),
@@ -328,37 +365,57 @@ class Workspace:
         window.grab_set()
 
     def device_picker(self, page, role):
-        edge, box = card(page, (12, 9))
+        edge, box = card(page, (14, 10))
         edge.pack(fill='x', pady=(0, 10))
         row = ttk.Frame(box)
         row.pack(fill='x')
-        label(row, '旧手机' if role == 'source' else '新手机', 10, True).pack(side='left', padx=(0, 10))
+        label(
+            row,
+            '  旧手机' if role == 'source' else '  新手机',
+            11,
+            True,
+            image=icon(row, 'phone', TEAL, 20),
+            compound='left',
+        ).pack(side='left', padx=(0, 13))
         combo = ttk.Combobox(row, state='readonly', width=12)
         combo.pack(side='left', fill='x', expand=True, padx=(0, 8))
+        combo.set('请先查找设备')
         self.device_boxes[role] = combo
         self.device_labels[role] = {}
-        self.action(row, '查找设备', lambda: self.refresh(role))
-        self.action(row, '取消选择', lambda: self.device_ids[role].set(''))
-        btn = self.action(
-            row,
-            '配置 ADB  ▾',
-            lambda: popup(
-                btn, [('选择本地 ADB…', self.choose_adb), ('从 Google 下载…', self.download_adb)]
-            ),
-        )
+        self.action(row, '查找设备', lambda: self.refresh(role)).configure(style='Solid.TButton')
+        self.action(row, '取消选择', lambda: self.device_ids[role].set('')).configure(style='White.TButton')
+        self.adb_buttons[role] = self.action(row, '配置 ADB', self.configure_adb)
 
         def selected(_event):
-            self.device_ids[role].set(self.device_labels[role][combo.get()])
-            self.check_role(role)
+            serial = self.device_labels[role].get(combo.get())
+            if serial:
+                self.device_ids[role].set(serial)
+                self.check_role(role)
 
         combo.bind('<<ComboboxSelected>>', selected)
         self.note(box, variable=self.device_info[role])
 
     def build_devices(self):
-        self.runtime_label = ttk.Label(self.main, text=self.runtime_message())
         for role in self.device_ids:
-            if not self.adb_path.get():
-                self.device_info[role].set('连接手机需要 ADB，请先点「配置 ADB」选择已有工具或下载。')
+            self.device_info[role].set(
+                '用数据线连接手机，开启 USB 调试并在手机上允许连接。'
+                if self.adb_path.get()
+                else '尚未配置 ADB。点击右侧按钮选择已有工具或下载。'
+            )
+        self.refresh_adb_badges()
+
+    def refresh_adb_badges(self):
+        path = self.adb_path.get()
+        failed = self.adb_checked == (path, None)
+        text = 'ADB 异常' if failed else source_label(path)
+        for button in self.adb_buttons.values():
+            button.configure(
+                text='  ' + text + '  ›',
+                image=icon(button, 'usb', TEAL, 17),
+                compound='left',
+                style='Badge.TButton' if path and not failed else 'White.TButton',
+                padding=(11, 8),
+            )
 
     def show_device_tools(self):
         if self.tabs.current is not self.target_page:
@@ -375,46 +432,59 @@ class Workspace:
         self.device_picker(page, 'source')
         bar = ttk.Frame(page, style='Page.TFrame')
         bar.pack(fill='x', pady=(4, 10))
-        self.source_routes = Deck(page, self.source_changed)
+        edge, shell = card(page, (12, 6))
+        edge.pack(fill='both', expand=True)
+        self.source_routes = Deck(shell, self.source_changed)
         self.source_buttons = []
         for i, name in enumerate(('手机 App 导出', '传统 ADB 备份')):
             b = self.action(bar, name, lambda i=i: self.source_routes.select(i))
             self.source_buttons.append(b)
         self.source_routes.pack(fill='both', expand=True)
-        phone, backup = (ScrollPage(self.source_routes, padding=(15, 5)) for _ in range(2))
+        phone, backup = (ScrollPage(self.source_routes, padding=(6, 3)) for _ in range(2))
         for frame in (phone, backup):
             self.source_routes.add(frame)
         phone, backup = phone.body, backup.body
-        self.section(
-            phone,
-            '1    在旧手机上准备应用',
-            '安装 Shizuku 和 WiFi Password Manager，在手机上启动 Shizuku 并授权。',
+        self.section(phone, '在旧手机上准备备份', '手机已导出 JSON 或 GZip？可以直接跳到最后一步。')
+        row = self.step_line(
+            phone, 1, '安装两款手机应用', '在旧手机上安装 Shizuku 和 WiFi Password Manager。'
         )
-        row = ttk.Frame(phone)
-        row.pack(fill='x')
         self.app_links(row)
-        self.action(row, '通过 USB 启动 Shizuku', lambda: self.start_shizuku('source'), phone='source')
+        row = self.step_line(phone, 2, '启动并授权', '在手机上允许 WiFi Password Manager 使用 Shizuku。')
+        self.action(row, '启动 Shizuku', lambda: self.start_shizuku('source'), phone='source').configure(
+            style='White.TButton'
+        )
+        row = self.step_line(phone, 3, '取回导出的备份', '在 App 内导出文件到手机的 Download 文件夹。')
+        self.action(row, '打开电脑上的备份', lambda: self.choose_input(preview=True)).configure(
+            style='White.TButton'
+        )
+        self.action(row, '从旧手机取回', self.pull_source, phone='source').configure(style='Solid.TButton')
         self.section(
-            phone, '2    导出并读取备份', '用 WiFi Password Manager 导出 JSON 或 GZip 到 Download 文件夹。'
+            backup, '传统 Android 备份', '仅适用于仍允许 ADB Backup 的旧机。默认仅尝试获取 Wi-Fi 配置。'
         )
-        row = ttk.Frame(phone)
-        row.pack(fill='x')
-        self.action(row, '从旧手机取回文件', self.pull_source, phone='source').configure(
-            style='Primary.TButton'
-        )
-        self.action(row, '打开电脑上的备份', lambda: self.choose_input(preview=True))
-        self.section(
-            backup,
-            '尝试传统 Android 备份',
-            '仅适用于允许 ADB Backup 的旧机。检查 USB 调试授权并在手机上确认备份。',
-        )
-        toggle = ttk.Checkbutton(
-            backup, text='全量备份，包含其他应用和共享存储中的文件', variable=self.legacy
-        )
-        toggle.pack(anchor='w', pady=10)
+        row = self.step_line(backup, 1, '选择范围', '全量备份还会包含其他应用及共享存储文件。')
+        toggle = ttk.Checkbutton(row, text='使用全量备份', variable=self.legacy)
+        toggle.pack(side='right', padx=10)
         self.controls.append(toggle)
-        self.action(backup, '开始备份', self.backup, phone='source').configure(style='Primary.TButton')
+        row = self.step_line(backup, 2, '在手机上确认', '操作时请保持手机解锁，不要拔出数据线。')
+        self.action(row, '开始备份', self.backup, phone='source').configure(style='Solid.TButton')
         self.source_routes.select(0)
+
+    def step_line(self, parent, number, title, hint):
+        tk.Frame(parent, bg='#E5EDEE', height=1).pack(fill='x', pady=(6, 0))
+        row = ttk.Frame(parent, padding=(2, 10, 0, 5))
+        row.pack(fill='x')
+        number_label = label(row, f'{number:02}', 9, True, TEAL, MINT)
+        number_label.configure(padx=8, pady=5)
+        number_label.pack(side='left', anchor='n', padx=(0, 12))
+        actions = ttk.Frame(row)
+        actions.pack(side='right', padx=(8, 0))
+        block = ttk.Frame(row)
+        block.pack(side='left', fill='x', expand=True)
+        label(block, title, 11, True).pack(anchor='w')
+        desc = label(block, hint, 9, color=MUTED, justify='left', anchor='w', wraplength=290)
+        desc.pack(fill='x', pady=(4, 0))
+        block.bind('<Configure>', lambda e: desc.configure(wraplength=max(100, e.width - 2)))
+        return actions
 
     def source_changed(self, page):
         for i, button in enumerate(self.source_buttons):
@@ -431,6 +501,7 @@ class Workspace:
         self.route_bar = tk.Frame(page, bg=BG)
         self.route_bar.pack(fill='x', pady=(0, 12))
         self.route_buttons = {}
+        self.route_names = {}
         self.send_qr = tk.BooleanVar(value=False)
         self.device_panel = ttk.Frame(page, style='Page.TFrame')
         self.device_picker(self.device_panel, 'target')
@@ -458,7 +529,8 @@ class Workspace:
             self.routes.add(frame)
             self.route_pages[key] = frame
             button = self.command(self.route_bar, name, lambda f=frame: self.routes.select(f))
-            button.configure(compound='left', image=icon(page, symbol, TEAL, 21), padding=(6, 12))
+            button.configure(compound='left', image=icon(page, symbol, TEAL, 23), padding=(5, 10))
+            self.route_names[key] = name
             button.grid(row=0, column=i, sticky='ew', padx=(0 if i == 0 else 6, 0))
             self.route_buttons[key] = button
         scan = self.route_pages['qr']
@@ -480,43 +552,54 @@ class Workspace:
         self.section(
             manager,
             '用 WiFi Password Manager 批量导入',
-            '安装两个应用，启动 Shizuku 并授权。原生备份可直接导入。转换生成的 JSON 请先少量试用，在 On-device 中核对。',
+            '转换生成的 JSON 请先少量试用，再到手机的 On-device 核对。',
         )
-        row = ttk.Frame(manager)
-        row.pack(fill='x', pady=6)
-        self.app_links(row)
-        row = ttk.Frame(manager)
-        row.pack(fill='x')
-        self.action(row, '1   启动 Shizuku', lambda: self.start_shizuku('target'), phone=True)
-        self.action(row, '2   复制兼容 JSON', self.push_json, result=True, phone=True).configure(
-            style='Primary.TButton'
+        self.app_links(self.step_line(manager, 1, '安装两款应用', '原生备份可直接在手机 App 中导入。'))
+        row = self.step_line(manager, 2, '启动 Shizuku', '在手机上授权 WiFi Password Manager。')
+        self.action(row, '启动 Shizuku', lambda: self.start_shizuku('target'), phone=True).configure(
+            style='White.TButton'
+        )
+        row = self.step_line(
+            manager, 3, '发送到手机', '生成本地文件后，将兼容 JSON 复制到手机的 Download 文件夹。'
+        )
+        self.action(row, '复制兼容 JSON', self.push_json, result=True, phone=True).configure(
+            style='Solid.TButton'
         )
         helper = self.route_pages['helper'].body
-        self.section(
-            helper,
-            '通过 Android 系统确认',
-            '适用于 Android 11 及以上。在手机助手中选择 Download 里的 JSON，每批最多确认 5 条。完成后可导入结果报告。',
+        self.section(helper, '通过 Android 系统确认', '需要 Android 11 或更新版本。每批最多确认 5 条网络。')
+        row = self.step_line(helper, 1, '安装导入助手', '请使用可信的项目助手 APK 文件。')
+        self.action(row, '安装助手 APK', self.install_helper, phone=True).configure(style='White.TButton')
+        row = self.step_line(helper, 2, '复制并导入文件', '在手机助手中选择 Download 文件夹里的 JSON。')
+        self.action(row, '复制 JSON', self.push_json, result=True, phone=True).configure(
+            style='White.TButton'
         )
-        row = ttk.Frame(helper)
-        row.pack(fill='x', pady=8)
-        self.action(row, '1   安装助手 APK', self.install_helper, phone=True)
-        self.action(row, '2   复制 JSON', self.push_json, result=True, phone=True)
-        self.action(row, '3   打开助手', self.launch_helper, phone=True)
-        self.action(row, '读入结果…', self.read_helper_result, result=True)
+        self.action(row, '打开助手', self.launch_helper, phone=True).configure(style='Solid.TButton')
+        row = self.step_line(helper, 3, '检查导入结果', '将手机保存的结果报告传回电脑，再读入核对。')
+        self.action(row, '读入结果…', self.read_helper_result, result=True).configure(style='White.TButton')
         direct = self.route_pages['adb'].body
-        self.section(
-            direct, '电脑直连  ·  实验性', '仅迁移基本网络设置。IP、DNS、代理、证书和 MAC 策略需另行核对。'
+        label(direct, '电脑直连  ·  实验性', 12, True).pack(anchor='w', pady=(4, 6))
+        hint = label(
+            direct,
+            textvariable=self.save_plan,
+            bg='#ECF8F5',
+            color=TEAL,
+            justify='left',
+            anchor='w',
+            wraplength=590,
         )
-        row = ttk.Frame(direct)
-        row.pack(fill='x', pady=(4, 9))
-        self.action(row, '1   检测并预览', self.dry_run, result=True, phone=True)
-        self.write_controls = [
-            self.action(row, '2   试存一条', lambda: self.apply_import(1), result=True, phone=True),
-            self.action(
-                row, '3   核对后批量保存', lambda: self.apply_import(None), result=True, phone=True
-            ),
-        ]
-        self.note(direct, variable=self.save_plan)
+        hint.configure(padx=12, pady=7)
+        hint.pack(fill='x', pady=(0, 5))
+        row = self.step_line(direct, 1, '检测手机兼容性', '只读预览，不会向手机写入网络。')
+        self.action(row, '检测并预览', self.dry_run, result=True, phone=True).configure(
+            style='White.TButton'
+        )
+        row = self.step_line(direct, 2, '先试存一条', '请在新手机的系统 Wi-Fi 列表中确认试存结果。')
+        trial = self.action(row, '试存一条', lambda: self.apply_import(1), result=True, phone=True)
+        trial.configure(style='White.TButton')
+        row = self.step_line(direct, 3, '核对后批量保存', 'IP、DNS、代理、证书和 MAC 策略需另行核对。')
+        batch = self.action(row, '批量保存', lambda: self.apply_import(None), result=True, phone=True)
+        batch.configure(style='Solid.TButton')
+        self.write_controls = [trial, batch]
         self.routes.select(scan)
 
     def toggle_send(self):
@@ -548,8 +631,20 @@ class Workspace:
         route = self.current_route()
         qr = self.run_summary.get('qr_ready', 0)
         apps = self.run_summary.get('app_format_candidates', 0)
+        notes = {
+            'qr': f'免连线 · {qr} 条',
+            'wpm': f'批量 · {apps} 条',
+            'helper': 'Android 11+',
+            'adb': '实验性',
+        }
+        for key, b in self.route_buttons.items():
+            name = self.route_names[key]
+            compact = self.small or self.root.winfo_fpixels('1i') > 116
+            if not compact:
+                name += '\n' + notes[key]
+            b.configure(text='  ' + name.replace('\n', '\n  '), padding=(6, 9))
         self.target_summary.set(
-            f'已选 {len(self.records)} 条网络    ·    可扫码 {qr} 条    ·    可用 App {apps} 条'
+            f'已选 {len(self.records)} 条网络    ·    可扫码 {qr} 条    ·    App 候选 {apps} 条'
         )
         self.transfer_qr.configure(text='返回扫码' if self.send_qr.get() else '通过 USB 发送')
         if self.run_path:

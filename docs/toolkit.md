@@ -24,7 +24,14 @@ WiFi Password Manager 路线需要在手机安装 [Shizuku](https://github.com/R
 3. **要迁到新手机**：在选择网络页勾选全部或部分网络，进入迁移页。扫码时可跳过连接。批量迁移时用独立的新机选择框查找并检测设备。推荐优先使用检测到的 WPM + Shizuku，其次尝试系统确认助手，有二维码时可扫码。电脑直连是实验性功能。
 4. **检查结果**：文件复制仅显示等待手机操作。WPM 请核对 On-device；App-only 是应用内部记录。助手在手机上保存结果 JSON，再将报告传回电脑，用「读入结果」验证同一批导入文件。ADB 直连展示命令返回和列表回读。用户可以单独记录自己确认的系统列表或重连条数。
 
-ADB 会优先使用已保存路径或项目附近的工具，再查用户缓存、PATH 和常见 SDK 位置。找不到时可以先点「配置 ADB」，再选择本地 ADB或「从 Google 下载」。下载有进度并可取消，解压与 adb version 校验完成后保存到 Windows 用户目录 `%LOCALAPPDATA%\AndroidWiFiBackupToolkit\tools\platform-tools`。使用官方包应遵守 [Google 下载条款](https://developer.android.com/tools/releases/platform-tools#downloads)。
+## 配置 ADB
+
+本机试用版在程序旁的 platform-tools 文件夹中附带 ADB 35.0.2 和两个 Windows DLL。请完整解压，保留该文件夹。没有手动指定其他版本时可直接查找设备，无需安装 Android Studio 或修改 PATH。单独扫码不需要 ADB。
+
+- 点击侧栏的「配置 ADB」，或手机页面的「内置 ADB」「本机 ADB」按钮，即可查看来源、版本和路径。打开内置工具的设置时会自动检查版本，检查本身不扫描手机。
+- 要更换版本，可点击「选择本地文件」选择可信的 adb.exe。新文件通过版本检查后才会替换当前设置。需要恢复时点击「切换到内置」。
+- 启动时优先采用之前手动指定的工具和 ADB_PATH。之后依次查找随包工具、项目附近工具、用户缓存、PATH 和常见 SDK 目录。切换工具后，请重新查找并核对所选手机。
+- 没有内置副本时，可在设置窗口选择「下载或复用」，使用 Google Platform Tools。缓存位于 %LOCALAPPDATA%\AndroidWiFiBackupToolkit\tools\platform-tools。下载前请阅读 [Google 的条款](https://developer.android.com/studio/terms)。
 
 ## 故障排查
 

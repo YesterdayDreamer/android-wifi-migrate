@@ -149,6 +149,7 @@ class Catalog:
         tree.tag_configure('issue', foreground=WARN)
         self.off = icon(tree, 'box', '#90A7AF', 20)
         self.on = icon(tree, 'checked', TEAL, 20)
+        self.partial = icon(tree, 'partial', TEAL, 20)
         for i, key in enumerate(self.visible):
             name, security, status = self.index.values[key]
             tags = ['alternate'] if i % 2 else []
@@ -387,7 +388,13 @@ class Catalog:
             text += f'    匹配 {len(self.visible)} 条'
         self.summary.configure(text=text, fg=WARN if hidden else TEAL)
         self.tree.heading(
-            '#0', text='', image=self.on if self.visible and self.visible_set <= self.checked else self.off
+            '#0',
+            text='',
+            image=(
+                self.on
+                if self.visible and self.visible_set <= self.checked
+                else self.partial if count > hidden else self.off
+            ),
         )
         if self.visible:
             self.empty.place_forget()

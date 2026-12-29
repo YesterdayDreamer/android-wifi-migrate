@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import platform
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,41 @@ from package_release import EXAMPLES, source_files
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = 'WiFi-Migrate'
+
+# Local preview only. The three Google-signed files were reviewed together
+# (Windows Platform Tools 35.0.2-12147458). Recheck the set before upgrading.
+ADB_HASHES = {
+    'adb.exe': '0e606318957baac81b997ccd8ee4bcdff79964a9921da07c716aea3e8d856af7',
+    'AdbWinApi.dll': 'db92f418f6c384faeebccadbc592fb339af3d51ecfec3ec04bd3572080247bae',
+    'AdbWinUsbApi.dll': '3ba13420d47c60d958e0d5b333440f9895704879bb7c983b55f195717f621a3e',
+}
+
+
+def verify_adb(folder):
+    folder = Path(os.path.abspath(folder))
+    if not folder.is_dir() or folder.is_symlink() or folder.resolve() != folder:
+        raise ValueError('Expected a local platform-tools directory without links.')
+    for name, expected in ADB_HASHES.items():
+        file = folder/name
+        if not file.is_file() or file.is_symlink() or file.resolve() != file or file.stat().st_nlink != 1:
+            raise ValueError('Missing or linked ADB component: ' + name)
+        if getattr(file.stat(), 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError('Unexpected ADB reparse point: ' + name)
+        digest = hashlib.sha256()
+        with file.open('rb') as stream:
+            for chunk in iter(lambda: stream.read(256 * 1024), b''):
+                digest.update(chunk)
+        if digest.hexdigest() != expected:
+            raise ValueError('Unreviewed ADB component: ' + name)
+
+
+def bundle_adb(folder, app):
+    verify_adb(folder)
+    target = app/'platform-tools'
+    target.mkdir()
+    for name in ADB_HASHES:
+        shutil.copyfile(folder/name, target/name)
+    verify_adb(target)
 
 
 def license_files(target):
@@ -63,14 +99,17 @@ def license_files(target):
 def smoke_test(exe, cwd, env):
     # Avoid silently resolving missing DLLs, Tcl or Python from the build environment.
     clean = env.copy()
-    for key in ('PYTHONHOME', 'PYTHONPATH', 'TCL_LIBRARY', 'TK_LIBRARY', 'VIRTUAL_ENV'):
+    for key in ('PYTHONHOME', 'PYTHONPATH', 'TCL_LIBRARY', 'TK_LIBRARY', 'VIRTUAL_ENV',
+                'ADB_PATH', 'ANDROID_HOME', 'ANDROID_SDK_ROOT'):
         clean.pop(key, None)
+    clean['LOCALAPPDATA'] = str(cwd/'isolated-appdata')
+    clean['USERPROFILE'] = str(cwd/'isolated-user')
     windows = Path(os.environ['SystemRoot'])
     clean['PATH'] = os.pathsep.join([str(windows/'System32'), str(windows)])
     subprocess.run([exe, '--self-test'], cwd=cwd, env=clean, check=True, timeout=90)
 
 
-def build(output):
+def build(output, *, adb_dir=None):
     if sys.platform != 'win32' or sys.maxsize < 2**32 or platform.machine().upper() not in ('AMD64', 'X86_64'):
         raise RuntimeError('Requires x64 Python on Windows x64.')
     output = output.resolve()
@@ -107,6 +146,10 @@ def build(output):
             (app/rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, app/rel)
         license_files(app/'licenses')
+        allowed_tools = set()
+        if adb_dir is not None:
+            bundle_adb(adb_dir, app)
+            allowed_tools = {'platform-tools/' + name for name in ADB_HASHES}
         pending = stage/'windows.zip'
         with zipfile.ZipFile(pending, 'x', compression=zipfile.ZIP_DEFLATED) as z:
             for file in sorted(app.rglob('*')):
@@ -114,7 +157,8 @@ def build(output):
                     continue
                 relative = file.relative_to(app)
                 if (file.is_symlink() or file.resolve() != file
-                        or relative.parts[0] not in {NAME+'.exe', '_internal', 'licenses', 'LICENSE', 'docs', 'examples'}
+                        or (relative.parts[0] not in {NAME+'.exe', '_internal', 'licenses', 'LICENSE', 'docs', 'examples'}
+                            and relative.as_posix() not in allowed_tools)
                         or set(relative.parts).intersection({'runs', '.git', 'private', 'backups'})
                         or file.suffix.lower() in {'.adb', '.ab', '.log', '.tar', '.apk'}
                         or (file.suffix.lower() in {'.csv', '.json', '.xml'} and
@@ -124,6 +168,8 @@ def build(output):
         with zipfile.ZipFile(pending) as z:
             extracted = stage/'验收 Test'
             z.extractall(extracted)
+        if adb_dir is not None:
+            verify_adb(extracted/NAME/'platform-tools')
         smoke_test(extracted/NAME/(NAME+'.exe'), stage, env)
         with pending.open('rb') as src, output.open('xb') as dst:
             shutil.copyfileobj(src, dst)
@@ -136,4 +182,7 @@ def build(output):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', required=True, type=Path)
-    build(parser.parse_args().out)
+    parser.add_argument('--adb-dir', type=Path,
+                        help='Include the reviewed ADB triplet for a local Windows preview only.')
+    args = parser.parse_args()
+    build(args.out, adb_dir=args.adb_dir)

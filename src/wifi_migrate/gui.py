@@ -13,7 +13,8 @@ import webbrowser
 from collections import Counter
 from .adb import Adb, import_records, import_report_path
 from datetime import datetime, timezone
-from .adb_runtime import PROJECT, OFFICIAL_PAGE, discover, install_platform_tools, remember
+from .adb_runtime import PROJECT, discover
+from .adb_ui import AdbSettings
 from .migration import ROUTE_LABELS, helper_results, recommend, record_event
 from .archive import encrypted
 from .workflow import new_run, convert_run, log_failure, windows_run, preview_run
@@ -52,6 +53,8 @@ class Workbench(Workspace):
         style_workbench(root)
         root.report_callback_exception = self.callback_error
         self.adb_path = tk.StringVar(value=str(discover() or ""))
+        self.adb_dialog = None
+        self.adb_checked = None
         self.device_ids = {role: tk.StringVar() for role in ("source", "target")}
         self.device_info = {role: tk.StringVar(value="尚未选择设备。") for role in self.device_ids}
         self.device_boxes = {}
@@ -92,12 +95,11 @@ class Workbench(Workspace):
         button.pack(side='left', padx=(0, 6), pady=2)
         return button
 
-    def runtime_message(self):
-        return 'ADB 已就绪' if self.adb_path.get() else '连接手机前需要配置 ADB'
-
     def app_links(self, row):
-        self.action(row, '下载 Shizuku', lambda: webbrowser.open(SHIZUKU_DOWNLOAD))
-        self.action(row, '下载 WiFi Password Manager', lambda: webbrowser.open(WPM_DOWNLOAD))
+        self.action(row, 'Shizuku  ↗', lambda: webbrowser.open(SHIZUKU_DOWNLOAD)).configure(
+            style='White.TButton'
+        )
+        self.action(row, 'WPM  ↗', lambda: webbrowser.open(WPM_DOWNLOAD)).configure(style='White.TButton')
 
     def start_shizuku(self, role):
         serial = self.device_ids[role].get()
@@ -173,10 +175,15 @@ class Workbench(Workspace):
     def device_changed(self, role):
         serial = self.device_ids[role].get()
         self.device_boxes[role].set(
-            next((label for label, value in self.device_labels[role].items() if value == serial), serial)
+            next(
+                (label for label, value in self.device_labels[role].items() if value == serial),
+                serial or ('选择一台手机' if self.device_labels[role] else '请先查找设备'),
+            )
         )
         self.capabilities.pop(role, None)
-        self.device_info[role].set('待检查。' if self.device_ids[role].get() else '尚未选择设备。')
+        self.device_info[role].set(
+            '正在检查所选手机…' if serial else '用数据线连接手机，开启 USB 调试并在手机上允许连接。'
+        )
         if role == 'target':
             self.reset_plan()
         if self.same_device():
@@ -192,7 +199,8 @@ class Workbench(Workspace):
             box['values'] = ()
             self.device_labels[role].clear()
             self.device_ids[role].set('')
-        self.runtime_label.configure(text=self.runtime_message())
+        self.adb_checked = None
+        self.refresh_adb_badges()
         self.status.set('ADB 已更改，请在旧机或新机页面查找设备。')
 
     def callback_error(self, kind, value, trace):
@@ -210,32 +218,14 @@ class Workbench(Workspace):
                 self.root.after_cancel(self.poll_id)
             self.root.destroy()
 
-    def choose_adb(self):
-        path = filedialog.askopenfilename(title='选择完整 Platform Tools 目录中的 adb')
-        if path:
-            self.task('正在检查 ADB…', lambda: remember(path), self.runtime_ready)
-
-    def download_adb(self):
-        choice = messagebox.askyesnocancel(
-            '从 Google 下载 Platform Tools',
-            '是：从 Google 下载至本机工具目录，使用即须遵守 Android SDK 条款。\n'
-            '否：先打开 Google 下载页和条款。\n取消：返回。',
-            parent=self.root,
-        )
-        if choice is False:
-            webbrowser.open(OFFICIAL_PAGE)
-        elif choice is True:
-            cancel = self.download_cancel = threading.Event()
-            self.cancel_download_button.pack(side='right')
-
-            def progress(size, total):
-                if cancel.is_set():
-                    raise MigrationError('已取消下载。')
-                self.events.put(('progress', (size, total), None))
-
-            self.task(
-                '正在下载官方 Platform Tools…', lambda: install_platform_tools(progress), self.runtime_ready
-            )
+    def configure_adb(self):
+        if self.adb_dialog and self.adb_dialog.winfo_exists():
+            self.adb_dialog.lift()
+            return self.adb_dialog
+        if self.busy:
+            return
+        self.adb_dialog = AdbSettings(self)
+        return self.adb_dialog
 
     def cancel_download(self):
         if self.download_cancel is not None:
@@ -244,13 +234,14 @@ class Workbench(Workspace):
 
     def runtime_ready(self, result):
         path, version = result
-        self.adb_path.set(str(path))
+        if self.adb_path.get() != str(path):
+            self.adb_path.set(str(path))
         self.status.set(version + '。现在可以查找设备。')
 
     def adb(self):
         return Adb(self.adb_path.get().strip() or None)
 
-    def task(self, message, work, done=None):
+    def task(self, message, work, done=None, *, on_error=None):
         if self.busy:
             return
         self.busy = True
@@ -270,7 +261,7 @@ class Workbench(Workspace):
                     if isinstance(error, MigrationError)
                     else '操作未完成，请检查输入格式、连接与运行环境。'
                 )
-                self.events.put(('error', text, None))
+                self.events.put(('error', text, on_error))
 
         threading.Thread(target=worker, daemon=True).start()
         if self.poll_id is None:
@@ -290,6 +281,8 @@ class Workbench(Workspace):
                 size, total = latest
                 tail = f' / {total / 1048576:.1f} MB' if total else ''
                 self.status.set(f'下载 Platform Tools：{size / 1048576:.1f} MB{tail}')
+                if self.adb_dialog and self.adb_dialog.winfo_exists():
+                    self.adb_dialog.info.configure(text=self.status.get())
             if self.busy:
                 self.poll_id = self.root.after(45, self.poll)
             return
@@ -301,7 +294,10 @@ class Workbench(Workspace):
         self.update_controls()
         if kind == 'error':
             self.status.set(result)
-            messagebox.showerror('未完成', result, parent=self.root)
+            if callback:
+                callback(result)
+            else:
+                messagebox.showerror('未完成', result, parent=self.root)
         elif callback:
             self.status.set('步骤完成。')
             callback(result)
@@ -353,7 +349,7 @@ class Workbench(Workspace):
         variable = self.device_ids[role]
         previous = variable.get()
         if not self.adb_path.get():
-            self.status.set('ADB 未配置。请先选择本地 ADB 或从 Google 下载。')
+            self.configure_adb()
             return
         adb = self.adb()
 
@@ -384,6 +380,9 @@ class Workbench(Workspace):
                 self.status.set(
                     f'没有已授权设备（待授权 {unapproved}，离线 {offline}）。请检查 USB 调试和手机授权。'
                 )
+
+            if not variable.get():
+                self.device_info[role].set(self.status.get())
 
         self.task('正在查找已授权设备…', adb.devices, done)
 
