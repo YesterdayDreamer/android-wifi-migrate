@@ -7,6 +7,7 @@ from time import perf_counter
 
 from .errors import MigrationError
 from .formats import load
+from .core import summarize
 from .outputs import export_run
 
 
@@ -23,6 +24,16 @@ def log_failure(entrypoint, error):
             stream.write(f'{datetime.now().isoformat(timespec="seconds")} {entrypoint} {type(error).__name__}\n')
     except OSError:
         pass
+
+
+def preview_run(path, password=None):
+    """Inspect the input without creating a run or rendering any QR codes."""
+    started = perf_counter()
+    records, digest, kind = load(path, password)
+    summary = summarize(records)
+    summary.update(preview=True, source_content_sha256=digest, source_kind=kind,
+                   parse_seconds=round(perf_counter() - started, 3))
+    return records, None, summary
 
 
 def convert_run(path, output, password=None, make_qr=True):

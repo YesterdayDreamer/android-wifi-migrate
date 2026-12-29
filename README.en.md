@@ -6,24 +6,22 @@
 >
 > [WiFi Password Manager on GitHub](https://github.com/Khh-vu/wifi-password-manager) · [F-Droid](https://f-droid.org/packages/io.github.wifi_password_manager/) · [Shizuku](https://github.com/RikkaApps/Shizuku)
 
-**Cross-brand Android Wi-Fi Migration Toolkit · 0.3.0 Beta**
+**Cross-brand Android Wi-Fi Migration Toolkit · 0.4.0 Beta**
 
 A Windows companion for organizing backups, reviewing conflicts, and selecting networks to transfer. Use it when the phones need different restore methods, when merging backups, or when your source is a legacy ADB backup or a Windows WLAN profile.
 
 ## Quick Start
 
-1. Install **Python 3.10 or newer with Tkinter**.
-2. [Download the 0.3.0 Beta](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/tag/v0.3.0-beta) source ZIP and extract it.
-3. Double-click **Start.cmd**. The first launch creates a project-local `.venv` and installs the base dependencies. Later launches reuse that environment. Administrator access is normally unnecessary.
-4. Choose **Open backup** and select `examples/synthetic-settings.xml` to try the catalog, CSV/JSON exports, and scan sheet offline.
+**[Windows x64 portable ZIP](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/download/v0.4.0-beta/android-wifi-migrate-v0.4.0-beta-windows-x64.zip)** · [Source ZIP](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/download/v0.4.0-beta/android-wifi-migrate-v0.4.0-beta-source.zip) · [All assets and checksums](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/tag/v0.4.0-beta)
 
-**ADB is only needed for phone-connected operations.** The app discovers local ADB, accepts a manual path, or offers a Google download. For optional PDF support, run this from the project directory:
+1. Extract the entire Windows package into a writable folder. Keep `_internal` alongside **WiFi-Migrate.exe** and double-click the executable. It includes Python, QR and PDF support. This beta is unsigned. The desktop interface is in Simplified Chinese.
+2. Try **试用示例** for eight fictional networks or **仅预览** for an in-memory preview of your own backup. You can filter, merge and inspect records before writing any output.
+3. Select networks and choose **迁移所选**. Without a selection the app uses the filtered rows. It preserves selections across filters and asks before processing hidden selections.
+4. **打开备份** exports the entire backup to `runs/`. Clearing the list leaves existing files in place.
 
-```powershell
-.\.venv\Scripts\python.exe -m pip install -e ".[pdf]"
-```
+For a source installation, install Python 3.10+ with Tkinter, extract the source ZIP and run **Start.cmd**. It creates a local virtual environment and installs dependencies on first launch. For optional PDF support use `.\.venv\Scripts\python.exe -m pip install -e ".[pdf]"` in the project directory.
 
-If dependency installation fails, the launcher shows the pip error. Plaintext CSV/JSON exports remain available. QR generation and encrypted Android backup processing may be unavailable. See the [usage and troubleshooting guide](docs/toolkit.md).
+ADB is only needed when using a connected phone. You can select an existing installation or download it from Google. See the [guide in Chinese](docs/toolkit.md).
 
 ## Screenshots
 

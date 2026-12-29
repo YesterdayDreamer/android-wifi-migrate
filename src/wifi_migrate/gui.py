@@ -11,10 +11,11 @@ from tkinter import ttk, filedialog, messagebox, simpledialog
 import webbrowser
 from collections import Counter
 from .adb import Adb, import_records, import_report_path
-from .adb_runtime import OFFICIAL_PAGE, discover, install_platform_tools, remember
+from . import __version__
+from .adb_runtime import PROJECT, OFFICIAL_PAGE, discover, install_platform_tools, remember
 from .migration import ROUTE_LABELS, helper_results, recommend, record_event
 from .archive import encrypted
-from .workflow import new_run, convert_run, log_failure, windows_run
+from .workflow import new_run, convert_run, log_failure, windows_run, preview_run
 from .catalog_ui import build_catalog
 from .formats import load
 from .core import normalize
@@ -24,6 +25,37 @@ from .errors import MigrationError
 
 SHIZUKU_DOWNLOAD = 'https://github.com/RikkaApps/Shizuku/releases'
 WPM_DOWNLOAD = 'https://github.com/Khh-vu/wifi-password-manager/releases'
+
+
+def style_workbench(root):
+    """Use the same spacing and readable table rows at Windows display scales."""
+    from tkinter import font
+    style = ttk.Style(root)
+    if 'clam' in style.theme_names():
+        style.theme_use('clam')
+    if os.name == 'nt':
+        for name in ('TkDefaultFont', 'TkTextFont', 'TkHeadingFont'):
+            font.nametofont(name, root=root).configure(family='Microsoft YaHei UI', size=10)
+    line = font.nametofont('TkDefaultFont', root=root).metrics('linespace')
+    surface, ink, border, primary = '#f5f8fb', '#172f44', '#d1dce5', '#12665f'
+    style.configure('.', font='TkDefaultFont', background=surface, foreground=ink,
+                    bordercolor=border, lightcolor=surface, darkcolor=surface, focuscolor='#478882')
+    style.configure('TLabel', padding=0)
+    style.configure('TLabelframe.Label', foreground='#285571')
+    style.configure('TButton', padding=(9, 5), background='white', relief='flat')
+    style.map('TButton', background=[('disabled', '#eef2f6'), ('pressed', '#c8dfde'), ('active', '#e2f2f0')],
+              foreground=[('disabled', '#778898')])
+    style.configure('Primary.TButton', foreground='white', background=primary, bordercolor=primary)
+    style.map('Primary.TButton', background=[('disabled', '#dfe7eb'), ('pressed', '#094943'), ('active', '#117c70')],
+              foreground=[('disabled', '#647480')])
+    style.configure('TNotebook', tabmargins=(0, 2, 0, 0))
+    style.configure('TNotebook.Tab', padding=(12, 5), background='#e8eef4')
+    style.map('TNotebook.Tab', background=[('selected', primary), ('active', '#daebe9')],
+              foreground=[('selected', 'white')])
+    style.configure('Treeview', rowheight=line+11, background='white', fieldbackground='white')
+    style.configure('Treeview.Heading', background='#e8eef4', padding=(6, 5))
+    style.map('Treeview', background=[('selected', '#125d72')], foreground=[('selected', 'white')])
+    style.configure('Horizontal.TProgressbar', background=primary, thickness=4)
 
 
 class Workbench:
@@ -43,9 +75,10 @@ class Workbench:
         self.download_cancel = None
         self.labels = []
         self.records = None
-        root.title('WiFi Migrate')
-        root.geometry('1000x740')
-        root.minsize(760, 640)
+        style_workbench(root)
+        root.title(f'WiFi Migrate  {__version__} Beta')
+        root.geometry(f"{min(1040, root.winfo_screenwidth()-32)}x{min(760, root.winfo_screenheight()-88)}")
+        root.minsize(790, 620)
         root.report_callback_exception = self.callback_error
         self.adb_path = tk.StringVar(value=str(discover() or ""))
         self.device_ids = {role: tk.StringVar() for role in ("source", "target")}
@@ -57,16 +90,26 @@ class Workbench:
         self.status = tk.StringVar(value='先选择已有资料，或连接旧手机备份。')
         self.summary = tk.StringVar(value='尚未读取资料。')
         self.save_plan = tk.StringVar(value='请先检测所选新手机。')
-        outer = ttk.Frame(root, padding=22)
+        outer = ttk.Frame(root, padding=(16, 10))
         outer.pack(fill='both', expand=True)
-        ttk.Label(outer, text='WiFi Migrate · 跨品牌 Wi-Fi 迁移', font=('', 20, 'bold')).pack(anchor='w')
+        heading = ttk.Frame(outer)
+        heading.pack(fill='x', pady=(0, 5))
+        ttk.Label(heading, text='WiFi Migrate', font=('Segoe UI', 18, 'bold'), foreground='#135973').pack(side='left')
+        ttk.Label(heading, text='跨品牌 Wi-Fi 迁移', foreground='#526572').pack(side='left', padx=12)
+        quick = ttk.Frame(heading)
+        quick.pack(side='right')
+        self.action(quick, '仅预览…', lambda: self.choose_input(preview=True)).configure(style='Primary.TButton')
+        self.action(quick, '打开备份…', self.choose_input)
+        self.clear_button = self.action(quick, '清空列表', self.clear_result)
+        root.bind('<Control-o>', lambda _: self.choose_input())
+        root.bind('<Control-Shift-O>', lambda _: self.choose_input(preview=True))
         self.note(outer, variable=self.summary)
         self.build_devices(outer)
+        self.device_panel.pack_forget()
         self.tabs = ttk.Notebook(outer)
-        self.tabs.pack(fill='both', expand=True, pady=10)
         self.tabs.enable_traversal()
         self.home_page, self.source_page, self.catalog_page, self.target_page = (
-            ttk.Frame(self.tabs, padding=12) for _ in range(4))
+            ttk.Frame(self.tabs, padding=(10, 6)) for _ in range(4))
         for page, title in zip((self.home_page, self.source_page, self.catalog_page, self.target_page),
                                ('首页', '1  获取备份', '2  检查与导出', '3  迁移与结果')):
             self.tabs.add(page, text=title)
@@ -74,21 +117,25 @@ class Workbench:
         self.build_source(self.source_page)
         self.build_exports(self.catalog_page)
         self.build_target(self.target_page)
-        self.progress = ttk.Progressbar(outer, mode='indeterminate')
-        self.progress.pack(fill='x', pady=(0, 6))
-        self.cancel_download_button = ttk.Button(outer, text='取消下载', command=self.cancel_download)
-        self.note(outer, variable=self.status)
+        # Reserve the bottom strip even when the window is short or scaled.
+        footer = ttk.Frame(outer)
+        footer.pack(side='bottom', fill='x')
+        self.tabs.pack(fill='both', expand=True, pady=(4, 6))
+        self.tabs.bind('<<NotebookTabChanged>>', self.show_device_tools)
+        self.progress = ttk.Progressbar(footer, mode='indeterminate')
+        self.cancel_download_button = ttk.Button(footer, text='取消下载', command=self.cancel_download)
+        self.note(footer, variable=self.status)
         self.adb_path.trace_add('write', self.invalidate_devices)
         for role, variable in self.device_ids.items():
             variable.trace_add('write', lambda *_args, role=role: self.device_changed(role))
         outer.bind('<Configure>', self.resize_notes)
         self.update_controls()
-        self.poll_id = root.after(100, self.poll)
+        self.poll_id = None
         root.protocol('WM_DELETE_WINDOW', self.close)
 
     def note(self, parent, text='', *, variable=None):
         label = ttk.Label(parent, text=text, textvariable=variable, wraplength=650, justify='left')
-        label.pack(fill='x', pady=(0, 6))
+        label.pack(fill='x', pady=(0, 4))
         self.labels.append(label)
 
     def action(self, parent, text, command, *, result=False, phone=False):
@@ -103,11 +150,11 @@ class Workbench:
 
     def group(self, parent, text):
         frame = ttk.LabelFrame(parent, text=text, padding=(8, 4))
-        frame.pack(fill='x', pady=(0, 7))
+        frame.pack(fill='x', pady=(0, 4))
         return frame
 
     def build_devices(self, parent):
-        panel = self.group(parent, '手机工具 · 打开本地备份不需要 ADB')
+        panel = self.device_panel = self.group(parent, '手机工具 · 仅在连接手机时需要 ADB')
         panel.columnconfigure(0, weight=1)
         self.runtime_label = ttk.Label(panel, text=self.runtime_message())
         self.runtime_label.grid(row=0, column=0, sticky='w')
@@ -116,6 +163,14 @@ class Workbench:
         download = ttk.Button(panel, text='从 Google 下载…', command=self.download_adb)
         download.grid(row=0, column=2)
         self.controls.extend((choose, download))
+
+    def show_device_tools(self, event):
+        if event.widget is not self.tabs:
+            return
+        if self.tabs.select() in (str(self.source_page), str(self.target_page)):
+            self.device_panel.pack(before=self.tabs, fill='x', pady=(0, 5))
+        else:
+            self.device_panel.pack_forget()
 
     def runtime_message(self):
         path = self.adb_path.get()
@@ -140,17 +195,32 @@ class Workbench:
         self.note(panel, variable=self.device_info[role])
 
     def build_home(self, page):
-        self.note(page, '你要做什么？')
+        start = ttk.Frame(page, padding=(16, 10))
+        start.pack(fill='both', expand=True)
+        ttk.Label(start, text='从哪里开始？', font=('Microsoft YaHei UI', 15, 'bold')).pack(anchor='w')
+        ttk.Label(start, text='仅预览时可在内存中筛选网络。导出的表格、二维码和备份可能包含密码，请妥善保管。',
+                  foreground='#466176').pack(anchor='w', pady=(4, 14))
         for title, text, label, callback in [
-            ('把 WiFi 带到新手机', '有备份可以直接打开。旧手机还在手边时，先检查它能怎样导出。', '开始迁移 →', lambda: self.tabs.select(self.source_page)),
-            ('查看或整理已有备份', '离线查看网络、处理冲突，并导出 CSV、JSON、二维码或 PDF。', '打开备份…', self.choose_input),
-            ('处理电脑保存的 WiFi', '读取当前 Windows 保存的网络，或导入已有的 WLAN XML。', 'Windows WiFi…', self.open_windows),
+            ('已有备份', '打开 Android 备份、JSON、CSV 或 WLAN XML，先选网络再导出。',
+             '仅预览文件…', lambda: self.choose_input(preview=True)),
+            ('旧手机还在手边', '检查旧机支持的方式，获取备份后再连接新机。',
+             '获取备份 →', lambda: self.tabs.select(self.source_page)),
+            ('电脑保存的 Wi-Fi', '读取 Windows 已保存的网络，或批量打开 WLAN XML 目录。',
+             '选择来源…', self.open_windows),
         ]:
-            group = self.group(page, title)
-            self.note(group, text)
-            row = ttk.Frame(group)
+            ttk.Separator(start).pack(fill='x')
+            row = ttk.Frame(start, padding=(0, 12))
             row.pack(fill='x')
-            self.action(row, label, callback)
+            right = ttk.Frame(row)
+            right.pack(side='right')
+            self.action(right, label, callback).configure(width=13)
+            ttk.Label(row, text=title, font=('Microsoft YaHei UI', 11, 'bold')).pack(anchor='w')
+            ttk.Label(row, text=text, foreground='#466176').pack(anchor='w', pady=(4, 0))
+        ttk.Separator(start).pack(fill='x')
+        trial = ttk.Frame(start, padding=(0, 10))
+        trial.pack(fill='x')
+        self.action(trial, '试用示例', lambda: self.read(PROJECT/'examples/synthetic-settings.xml', preview=True))
+        ttk.Label(trial, text='用 8 条虚构网络试用筛选和导出，无需连接手机。', foreground='#466176').pack(side='left', padx=6)
 
     def open_windows(self):
         window = tk.Toplevel(self.root)
@@ -171,7 +241,6 @@ class Workbench:
         self.action(files, '归档原文件…', self.archive_source)
         self.action(files, '归档历史', self.show_archives)
         self.device_picker(page, 'source', '旧手机还在手边')
-        self.note(page, '没有现成文件时，按旧手机支持的能力选择下面任一方式。')
         routes = self.source_routes = ttk.Notebook(page)
         routes.pack(fill='both', expand=True)
         phone = ttk.Frame(routes, padding=8)
@@ -187,8 +256,7 @@ class Workbench:
         row.pack(fill='x')
         self.action(row, '从旧机取回导出文件…', self.pull_source, phone='source')
         self.action(row, '使用说明', self.open_guide)
-        self.note(backup, '适用：旧机无法使用手机 App 导出，且系统仍允许 ADB Backup 导出 WiFi 设置。无需安装两个 App。先连接旧机并授权调试，再在手机确认备份。')
-        self.note(backup, '先用定向备份。即使命令成功，也要检查备份里是否真的有 WiFi 配置。已有旧备份可以直接在上方打开。')
+        self.note(backup, '适用于仍允许 ADB Backup 的旧机。先授权 USB 调试，再尝试定向备份并在手机确认。完成后请检查文件是否包含 Wi-Fi 配置。')
         row = ttk.Frame(backup)
         row.pack(fill='x')
         self.action(row, '尝试传统 ADB 备份', self.backup, phone='source')
@@ -198,14 +266,15 @@ class Workbench:
 
     def build_exports(self, page):
         self.catalog_body = ttk.Frame(page)
-        self.catalog_body.pack(fill='both', expand=True)
         ttk.Label(self.catalog_body, text='读取备份后，这里会显示网络、认证类型和冲突。').pack(anchor='w')
         footer = ttk.Frame(page)
-        footer.pack(fill='x', pady=(8, 0))
-        self.action(footer, '打开完整输出', self.open_result, result=True)
+        footer.pack(side='bottom', fill='x', pady=(4, 0))
+        self.catalog_body.pack(fill='both', expand=True)
+        self.export_all_button = self.action(footer, '导出全部…', self.export_preview)
+        self.action(footer, '输出目录', self.open_result, result=True)
         self.action(footer, '二维码清单', self.open_review, result=True)
         self.action(footer, '归档原文件…', self.archive_source, result=True)
-        self.action(footer, '合并其他文件…', self.merge_file, result=True)
+        self.merge_button = self.action(footer, '合并其他文件…', self.merge_file)
         self.action(footer, '进入迁移 →', lambda: self.tabs.select(self.target_page), result=True)
 
     def build_target(self, page):
@@ -223,7 +292,7 @@ class Workbench:
             self.route_pages[route] = frame
             routes.add(frame, text=label)
         manager = self.route_pages['wpm']
-        self.note(manager, '新机安装两个 App 并完成 Shizuku 授权。已有 WPM 原生明文 JSON 可直接在手机 App 导入。按当前范围生成的兼容 JSON 仍待真机验证，请先小批试用并核对 On-device。')
+        self.note(manager, '在新机启动 Shizuku 并授权 WPM。原生备份可直接在手机 App 导入。转换生成的 JSON 请先少量试用，再核对 On-device。')
         downloads = ttk.Frame(manager)
         downloads.pack(fill='x')
         self.app_links(downloads)
@@ -250,10 +319,10 @@ class Workbench:
         ]
         self.note(direct, variable=self.save_plan)
         scan = self.route_pages['qr']
-        self.note(scan, '用新手机扫电脑屏幕，或复制二维码到相册。扫完请核对已保存列表及自动重连。')
+        self.note(scan, '打开清单后选择「待扫码」，用手机扫码并核对系统已保存列表。点「确认已保存」会自动切换到下一条。')
         row = ttk.Frame(scan)
         row.pack(fill='x')
-        self.action(row, '打开扫码清单', self.open_review, result=True)
+        self.action(row, '打开扫码清单', self.open_review, result=True).configure(style='Primary.TButton')
         self.action(row, '复制二维码到手机', self.push, result=True, phone=True)
         self.routes.select(scan)
 
@@ -284,6 +353,9 @@ class Workbench:
         self.recommendation.set(f'{ROUTE_LABELS[route]} · {reason}')
 
     def suggest_route(self):
+        if self.run_summary.get('preview'):
+            self.select_route('qr', '正在预览。请在「检查与导出」中迁移所选或导出全部。')
+            return
         if not self.run_summary:
             self.select_route('qr', '读取来源备份后将按目标能力推荐。')
             return
@@ -292,7 +364,7 @@ class Workbench:
         self.select_route(route, reason)
 
     def open_guide(self):
-        self.open_path(Path(__file__).resolve().parents[2] / 'docs/toolkit.md')
+        self.open_path(PROJECT / 'docs/toolkit.md')
 
     def reset_plan(self, *_):
         self.ready_to_save = False
@@ -301,19 +373,24 @@ class Workbench:
         self.update_controls()
 
     def resize_notes(self, event):
-        for label in self.labels:
-            label.configure(wraplength=max(250, event.width - 76))
+        if getattr(self, '_last_width', None) != event.width:
+            self._last_width = event.width
+            for label in self.labels:
+                label.configure(wraplength=max(250, event.width - 90))
 
     def update_controls(self, *_):
         for control in self.controls:
             blocked = (self.busy or
+                       (control in (self.clear_button, self.merge_button) and self.records is None) or
+                       (control is self.export_all_button and not self.run_summary.get('preview')) or
                        (control in self.result_controls and self.run_path is None) or
                        (control in self.phone_controls and not self.device_ids[self.phone_controls[control]].get())
                        or (self.phone_controls.get(control) == 'target' and self.same_device()) or
                        (control in self.write_controls and not self.ready_to_save) or
                        (control is self.write_controls[-1] and not self.trial_visible) or
                        (control is self.restore_button and self.full_result is None))
-            control.state(['disabled' if blocked else '!disabled'])
+            if control.instate(['disabled']) != blocked:
+                control.state(['disabled' if blocked else '!disabled'])
         for box in self.device_boxes.values():
             box.state(['disabled' if self.busy else '!disabled'])
 
@@ -331,7 +408,10 @@ class Workbench:
             self.reset_plan()
             self.suggest_route()
         if self.same_device():
+            self.reset_plan()
             self.device_info['target'].set('目标与旧机相同，请另选新手机。')
+        elif role == 'source' and self.device_info['target'].get().startswith('目标与旧机相同'):
+            self.device_info['target'].set('请重新检测新手机。')
         self.update_controls()
 
     def invalidate_devices(self, *_):
@@ -351,7 +431,8 @@ class Workbench:
         if self.busy:
             messagebox.showinfo('当前步骤仍在进行', '请先在手机确认或等待当前操作完成，再关闭窗口。', parent=self.root)
         else:
-            self.root.after_cancel(self.poll_id)
+            if self.poll_id is not None:
+                self.root.after_cancel(self.poll_id)
             self.root.destroy()
 
     def choose_adb(self):
@@ -393,7 +474,8 @@ class Workbench:
         self.busy = True
         self.update_controls()
         self.status.set(message)
-        self.progress.start(12)
+        self.progress.pack(fill='x', side='bottom')
+        self.progress.start(40)
         def worker():
             try:
                 result = work()
@@ -403,59 +485,67 @@ class Workbench:
                 text = str(error) if isinstance(error, MigrationError) else '操作未完成，请检查输入格式、连接与运行环境。'
                 self.events.put(('error', text, None))
         threading.Thread(target=worker, daemon=True).start()
+        if self.poll_id is None:
+            self.poll_id = self.root.after(20, self.poll)
 
     def poll(self):
+        self.poll_id = None
+        latest = None
         try:
-            kind, result, callback = self.events.get_nowait()
-            if kind == 'progress':
-                size, total = result
+            while True:
+                kind, result, callback = self.events.get_nowait()
+                if kind != 'progress':
+                    break
+                latest = result
+        except queue.Empty:
+            if latest is not None:
+                size, total = latest
                 tail = f' / {total / 1048576:.1f} MB' if total else ''
                 self.status.set(f'下载 Platform Tools：{size / 1048576:.1f} MB{tail}')
-                return
-            self.busy = False
-            self.progress.stop()
-            self.download_cancel = None
-            self.cancel_download_button.pack_forget()
-            self.update_controls()
-            if kind == 'error':
-                self.status.set(result)
-                messagebox.showerror('未完成', result, parent=self.root)
-            elif callback:
-                self.status.set('步骤完成。')
-                callback(result)
+            if self.busy:
+                self.poll_id = self.root.after(45, self.poll)
+            return
+        self.busy = False
+        self.progress.stop()
+        self.progress.pack_forget()
+        self.download_cancel = None
+        self.cancel_download_button.pack_forget()
+        self.update_controls()
+        if kind == 'error':
+            self.status.set(result)
+            messagebox.showerror('未完成', result, parent=self.root)
+        elif callback:
+            self.status.set('步骤完成。')
+            callback(result)
+        else:
+            if result.get('mode') == 'dry-run':
+                self.ready_to_save = result['ready'] > 0
+                text = f"预览：{result['ready']} 条可尝试，{result['skipped']} 条需要其他方式。没有写入手机。"
+                if result.get('capabilities', {}).get('add_network_advertised') is False:
+                    text += ' 未从该手机的帮助中识别到 ADB 保存命令。'
+                reasons = result.get('skip_reasons', {})
+                names = {'unsupported_security': '认证类型不支持', 'hidden_flag_unverified': '隐藏网络选项未识别',
+                         'autojoin_flag_unverified': '自动加入选项未识别', 'missing_or_masked_key': '密钥缺失',
+                         'command_or_security_not_advertised': '命令或该认证类型未声明',
+                         'conflicting_same_ssid_requires_selection': '同名配置冲突'}
+                if reasons:
+                    text += '\n跳过原因：' + '，'.join(f'{names.get(reason, reason)} {count} 条' for reason, count in reasons.items())
+                if result.get('wpa2_compatibility_only'):
+                    text += f"\n其中 {result['wpa2_compatibility_only']} 条过渡网络只会提交 WPA2 兼容项。"
+                self.save_plan.set(text if self.ready_to_save else text + ' 可切换系统扫码或 Shizuku。')
+                self.status.set(text)
+                self.update_controls()
+            elif result.get('mode') == 'apply':
+                report = import_report_path(self.run_path, self.device_ids['target'].get())
+                data = json.loads(report.read_text(encoding='utf-8'))['results'] if report.is_file() else {}
+                details = {'counts': {key: value for key, value in result.items() if type(value) is int},
+                           'rows': [{'id': key, 'state': item['status']} for key, item in data.items()]}
+                self.log_migration('adb', 'SUBMITTED', 'adb_command_and_list_check', details=details)
+                self.status.set(f"已处理 {result['processed']} 条：列表可见 {result['saved_list_visible']}，尚未确认 {result['save_acknowledged_unverified']}，失败 {result['failed']}，跳过 {result['skipped']}。仍需在手机核对密码和联网。")
+            elif 'copied' in result:
+                self.status.set(f"已复制 {result['copied']} 张二维码到手机的 WiFiMigrate 图片目录，请在相册或扫码入口检查。")
             else:
-                if result.get('mode') == 'dry-run':
-                    self.ready_to_save = result['ready'] > 0
-                    text = f"预览：{result['ready']} 条可尝试，{result['skipped']} 条需要其他方式。没有写入手机。"
-                    if result.get('capabilities', {}).get('add_network_advertised') is False:
-                        text += ' 未从该手机的帮助中识别到 ADB 保存命令。'
-                    reasons = result.get('skip_reasons', {})
-                    names = {'unsupported_security': '认证类型不支持', 'hidden_flag_unverified': '隐藏网络选项未识别',
-                             'autojoin_flag_unverified': '自动加入选项未识别', 'missing_or_masked_key': '密钥缺失',
-                             'command_or_security_not_advertised': '命令或该认证类型未声明',
-                             'conflicting_same_ssid_requires_selection': '同名配置冲突'}
-                    if reasons:
-                        text += '\n跳过原因：' + '，'.join(f'{names.get(reason, reason)} {count} 条' for reason, count in reasons.items())
-                    if result.get('wpa2_compatibility_only'):
-                        text += f"\n其中 {result['wpa2_compatibility_only']} 条过渡网络只会提交 WPA2 兼容项。"
-                    self.save_plan.set(text if self.ready_to_save else text + ' 可切换系统扫码或 Shizuku。')
-                    self.status.set(text)
-                    self.update_controls()
-                elif result.get('mode') == 'apply':
-                    report = import_report_path(self.run_path, self.device_ids['target'].get())
-                    data = json.loads(report.read_text(encoding='utf-8'))['results'] if report.is_file() else {}
-                    details = {'counts': {key: value for key, value in result.items() if type(value) is int},
-                               'rows': [{'id': key, 'state': item['status']} for key, item in data.items()]}
-                    self.log_migration('adb', 'SUBMITTED', 'adb_command_and_list_check', details=details)
-                    self.status.set(f"已处理 {result['processed']} 条：列表可见 {result['saved_list_visible']}，尚未确认 {result['save_acknowledged_unverified']}，失败 {result['failed']}，跳过 {result['skipped']}。仍需在手机核对密码和联网。")
-                elif 'copied' in result:
-                    self.status.set(f"已复制 {result['copied']} 张二维码到手机的 WiFiMigrate 图片目录，请在相册或扫码入口检查。")
-                else:
-                    self.status.set('操作已完成，请检查结果。')
-        except queue.Empty:
-            pass
-        finally:
-            self.poll_id = self.root.after(100, self.poll)
+                self.status.set('操作已完成，请检查结果。')
 
     def refresh(self, role='target'):
         variable = self.device_ids[role]
@@ -516,12 +606,15 @@ class Workbench:
                 self.suggest_route()
         self.task('正在只读检查所选设备…', work, done)
 
-    def choose_input(self):
+    def choose_input(self, *, preview=False):
         if self.busy:
             return
-        path = filedialog.askopenfilename(title='选择已有备份或配置')
+        path = filedialog.askopenfilename(
+            parent=self.root, title='仅预览备份' if preview else '打开备份并导出',
+            filetypes=[('支持的备份和配置', '*.xml *.data *.json *.csv *.gz *.gzip *.adb *.ab *.tar'),
+                       ('所有文件', '*.*')])
         if path:
-            self.read(Path(path))
+            self.read(Path(path), preview=preview)
 
     def choose_directory(self):
         if self.busy:
@@ -531,17 +624,23 @@ class Workbench:
             self.read(Path(path))
 
     def clear_result(self):
+        if self.busy:
+            return
         self.run_path = self.records = None
         self.run_summary = {}
         self.source_path = None
         self.full_result = None
-        self.summary.set('等待生成新结果。此前生成的文件仍可在 runs 目录找到。')
+        self.summary.set('当前没有网络。已导出的文件保留在 runs 目录。')
+        self.status.set('可打开其他备份，或仅预览内容。')
+        self.suggest_route()
         for child in self.catalog_body.winfo_children():
             child.destroy()
         ttk.Label(self.catalog_body, text='读取备份后在此检查网络。').pack(anchor='w')
         self.reset_plan()
 
-    def read(self, path):
+    def read(self, path, *, preview=False):
+        if self.busy:
+            return
         password = None
         try:
             needs_password = path.is_file() and encrypted(path)
@@ -552,17 +651,39 @@ class Workbench:
             if password is None:
                 return
         self.clear_result()
-        self.source_path = path
+        def loaded(result):
+            self.source_path = path
+            self.read_done(result)
+        if preview:
+            self.task('正在读取备份，仅在内存中预览…', lambda: preview_run(path, password), loaded)
+        else:
+            output = new_run()
+            self.task('正在读取、校验并生成本地结果…', lambda: convert_run(path, output, password), loaded)
+
+    def export_preview(self):
+        if self.busy or not self.run_summary.get('preview'):
+            return
+        records, info = self.records, self.run_summary
+        if not messagebox.askyesno('导出全部网络',
+                f'将生成全部 {len(records)} 条网络的本地文件，包含密码和二维码。只需部分网络时，请用「导出所选」。',
+                parent=self.root):
+            return
         output = new_run()
-        self.task('正在读取、校验并生成本地结果…',
-                  lambda: convert_run(path, output, password), self.read_done)
+        def work():
+            return records, output, export_run(records, output, info['source_content_sha256'], info['source_kind'])
+        self.task('正在生成本地文件…', work, self.read_done)
 
     def read_done(self, result):
         self.records, self.run_path, summary = result
         self.run_summary = summary
-        self.summary.set(f"本次结果：{summary['records']} 条网络，{summary['qr_written']} 张二维码。手机保存状态尚未验证。")
-        elapsed = f"解析用时 {summary['parse_seconds']:.3f} 秒。 " if 'parse_seconds' in summary else ''
-        self.status.set(elapsed + '结果：' + str(self.run_path.resolve()))
+        elapsed = f"读取用时 {summary['parse_seconds']:.3f} 秒。 " if 'parse_seconds' in summary else ''
+        if self.run_path is None:
+            self.summary.set(f"仅预览 · {len(self.records)} 条网络，未导出文件。可筛选后导出或迁移所选。")
+            self.status.set(elapsed + '需要完整输出时点「导出全部」。')
+        else:
+            self.summary.set(f"本次结果 · {summary['records']} 条网络 · {summary['qr_written']} 张二维码 · "
+                             f"{summary['app_records']} 条兼容 JSON。手机保存状态尚未验证。")
+            self.status.set(elapsed + '结果：' + str(self.run_path.resolve()))
         if summary.get('qr_warning'):
             self.status.set(summary['qr_warning'])
         for child in self.catalog_body.winfo_children():
@@ -574,8 +695,7 @@ class Workbench:
 
     def use_subset(self, rows, output, summary):
         if self.full_result is None:
-            original_summary = json.loads((self.run_path / 'summary.json').read_text(encoding='utf-8'))
-            self.full_result = self.records, self.run_path, original_summary
+            self.full_result = self.records, self.run_path, self.run_summary
         self.read_done((rows, output, summary))
         self.summary.set(f'迁移范围：所选 {len(rows)} 条。可返回完整结果。')
         self.tabs.select(self.target_page)
@@ -591,17 +711,21 @@ class Workbench:
             return
         original = self.full_result or (self.records, self.run_path, self.run_summary)
         records, run, summary = original
-        output = new_run()
         def work():
             extra, digest, kind = load(name)
             combined = normalize([*records, *[{'source': kind, **row} for row in extra]])
             source = hashlib.sha256((summary['source_content_sha256'] + digest).encode()).hexdigest()
+            if summary.get('preview'):
+                from .core import summarize
+                return combined, None, dict(summarize(combined), preview=True, source_content_sha256=source,
+                                            source_kind='merged')
+            output = new_run()
             return combined, output, export_run(combined, output, source, 'merged')
         def done(result):
             self.source_path = None
             self.full_result = None
             self.read_done(result)
-        self.task('正在合并记录，原始文件和冲突条目会保留…', work, done)
+        self.task('正在合并记录，将保留同名和冲突条目…', work, done)
 
     def backup(self):
         if self.busy:
@@ -636,8 +760,9 @@ class Workbench:
             webbrowser.open(path.resolve().as_uri())
 
     def result_digest(self, run):
-        summary = json.loads((run / 'summary.json').read_text(encoding='utf-8'))
-        return summary['source_content_sha256']
+        if run == self.run_path:
+            return self.run_summary['source_content_sha256']
+        return json.loads((run / 'summary.json').read_text(encoding='utf-8'))['source_content_sha256']
 
     def archive_source(self):
         source = self.source_path
@@ -693,7 +818,7 @@ class Workbench:
         sdk = str(info.get('sdk') or '')
         if sdk.isdecimal() and int(sdk) < 30:
             raise MigrationError('请先选择并检测 Android 11 或更新版本的新机。')
-        project = Path(__file__).resolve().parents[2]
+        project = PROJECT
         bundled = sorted(project.parent.glob('wifi-migrate-importer-v*-debug.apk'), reverse=True)
         apk = str(bundled[0]) if len(bundled) == 1 else filedialog.askopenfilename(title='选择项目发布的 WiFi 导入助手 APK',
                                         initialdir=str(project.parent),
@@ -712,10 +837,14 @@ class Workbench:
 
     def read_helper_result(self):
         path = filedialog.askopenfilename(title='选择手机导入助手保存的结果 JSON')
-        if path:
-            digest = file_digest(self.run_path / 'wifi-password-manager.json')
-            source_count = len(json.loads((self.run_path / 'wifi-password-manager.json').read_text(encoding='utf-8')))
-            details = helper_results(path, digest, source_count)
+        if not path:
+            return
+        payload = self.run_path / 'wifi-password-manager.json'
+        def work():
+            digest = file_digest(payload)
+            source_count = len(json.loads(payload.read_text(encoding='utf-8')))
+            return helper_results(path, digest, source_count)
+        def done(details):
             legacy = details['report_version'] == 1
             if not legacy:
                 details['counts'] = dict(Counter(row['state'] for row in details['rows']))
@@ -725,6 +854,7 @@ class Workbench:
             evidence = 'legacy_helper_report_unverified' if legacy else 'imported_helper_report'
             self.log_migration('helper', 'UNKNOWN' if legacy else 'SUBMITTED', evidence, details=details)
             self.show_results()
+        self.task('正在核对报告与导入文件…', work, done)
 
     def log_migration(self, route, state, evidence, **fields):
         return record_event(self.run_path, route, self.device_ids['target'].get(), state,
@@ -772,11 +902,18 @@ class Workbench:
 
     def open_review(self):
         if self.require_result():
-            webbrowser.open((self.run_path / 'review.html').resolve().as_uri())
+            page = self.run_path / 'review.html'
+            if not page.is_file():
+                raise MigrationError('扫码清单已移动或丢失，请重新打开备份导出。')
+            webbrowser.open(page.resolve().as_uri())
 
     def push(self):
         serial = self.device_ids['target'].get()
-        if self.same_device() or not self.require_result() or not messagebox.askyesno('复制二维码到所选设备', f'目标设备：{serial}\n只复制二维码到 WiFiMigrate 图片目录。继续？', parent=self.root):
+        if self.same_device() or not self.require_result():
+            return
+        if not self.run_summary.get('qr_written'):
+            raise MigrationError('本次没有可复制的二维码。请查看扫码清单中的跳过原因。')
+        if not messagebox.askyesno('复制二维码到所选设备', f'目标设备：{serial}\n只复制二维码到 WiFiMigrate 图片目录。继续？', parent=self.root):
             return
         adb, serial, run = self.adb(), self.device_ids['target'].get(), self.run_path
         def done(result):

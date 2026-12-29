@@ -10,6 +10,7 @@ import subprocess
 import time
 from collections import Counter, defaultdict
 from .errors import MigrationError
+from .reports import write_report
 from .adb_runtime import discover
 from .core import PORTABLE_SECURITY
 
@@ -347,15 +348,13 @@ def import_records(adb, serial, records, output, *, apply=False, limit=None, res
             raise MigrationError('批量保存需要同一设备和数据范围的试存回读。请重新试存，在手机核对后再确认。')
     report = {'target': target_key, 'scope': scope, 'trial': None if first_ready else trial,
               'results': dict(previous.get('results', {})), 'key_or_connectivity_verified': False}
-    def save():
-        output.parent.mkdir(parents=True, exist_ok=True)
-        temp = output.with_name(output.name + '.tmp')
-        temp.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
-        temp.replace(output)
     if first_ready:
-        save()
+        # Invalidate an older trial on disk before starting a new attempt.
+        write_report(output, report)
+    pending = False
     for record, (planned, reason) in zip(selected, plan):
         fingerprint = hashlib.sha256(json.dumps(record, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        submitted = False
         result = {'fingerprint': fingerprint, 'status': reason}
         if planned:
             kind, args = planned
@@ -365,6 +364,7 @@ def import_records(adb, serial, records, output, *, apply=False, limit=None, res
                 result['status'] = 'saved_list_visible'
                 result['resumed_without_write'] = True
             else:
+                submitted = True
                 response = adb.shell(serial, shlex.join(args))
                 if response.returncode == 0 and re.search(r'(?im)^\s*Save successful\s*$', response.stdout):
                     after = adb.list_networks(serial)
@@ -377,7 +377,14 @@ def import_records(adb, serial, records, output, *, apply=False, limit=None, res
         report['results'][record['id']] = result
         if first_ready and result['status'] == 'saved_list_visible':
             report['trial'] = {'id': record['id'], 'security': result['selected_security']}
-        save()
+        # Persist each actual phone operation immediately. Consecutive skipped
+        # and already-verified rows need only one local checkpoint.
+        pending = True
+        if submitted:
+            write_report(output, report)
+            pending = False
+    if pending:
+        write_report(output, report)
     statuses = [report['results'][row['id']]['status'] for row in selected]
     return {'mode': 'apply', 'processed': len(statuses), 'saved_list_visible': statuses.count('saved_list_visible'),
             'save_acknowledged_unverified': statuses.count('save_acknowledged_unverified'),

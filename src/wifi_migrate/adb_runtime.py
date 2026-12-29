@@ -11,7 +11,8 @@ import zipfile
 
 from .errors import MigrationError
 
-PROJECT = Path(__file__).resolve().parents[2]
+PROJECT = (Path(sys.executable).resolve().parent if getattr(sys, 'frozen', False)
+           else Path(__file__).resolve().parents[2])
 OFFICIAL_PAGE = 'https://developer.android.com/tools/releases/platform-tools#downloads'
 GOOGLE_DOWNLOAD = 'https://dl.google.com/android/repository/platform-tools-latest-'
 ADB_NAME = 'adb.exe' if os.name == 'nt' else 'adb'

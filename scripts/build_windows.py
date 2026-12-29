@@ -1,0 +1,135 @@
+"""Package and smoke-test the Windows x64 desktop app from a clean virtualenv."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib.metadata as metadata
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+from package_release import EXAMPLES, source_files
+
+ROOT = Path(__file__).resolve().parents[1]
+NAME = 'WiFi-Migrate'
+
+
+def license_files(target):
+    import png
+    import tkinter
+
+    target.mkdir()
+    base = Path(sys.base_prefix)
+    python_license = next(f for f in (base/'LICENSE.txt', base/'LICENSE_PYTHON.txt', base/'LICENSE') if f.is_file())
+    shutil.copyfile(python_license, target/'Python.txt')
+    tcl = Path(tkinter.Tcl().eval('info library'))
+    tk = tcl.parent / f'tk{tkinter.TkVersion}'
+    shutil.copyfile(tk/'license.terms', target/'Tcl-Tk.txt')
+    if (tcl/'license.terms').exists():
+        shutil.copyfile(tcl/'license.terms', target/'Tcl.txt')
+    # PyPNG publishes the MIT notice in the source header.
+    header = Path(png.__file__).read_text(encoding='utf-8').split('"""', 1)[0]
+    if 'Permission is hereby granted' not in header:
+        raise RuntimeError('Missing PyPNG license header.')
+    (target/'PyPNG.txt').write_text(header, encoding='utf-8')
+    for package in ('qrcode', 'pycryptodome', 'pyinstaller', 'pillow', 'reportlab',
+                    'charset-normalizer', 'colorama'):
+        dist = metadata.distribution(package)
+        files = [f for f in dist.files if '.dist-info/' in str(f)
+                 and f.name.lower().startswith(('license', 'copying', 'notice'))]
+        if not files:
+            raise RuntimeError(f'Missing license for {package}.')
+        for entry in files:
+            name = f'{package}-{dist.version}-{entry.stem}.txt'
+            shutil.copyfile(dist.locate_file(entry), target/name)
+    # Conda distributes the runtime DLLs as separate packages. Only publish their
+    # public package metadata, never the environment manifest or install paths.
+    notices = []
+    for package in ('python', 'tk', 'openssl', 'zlib', 'bzip2', 'xz', 'libffi', 'expat'):
+        for file in (base/'conda-meta').glob(package+'-*.json'):
+            info = json.loads(file.read_text(encoding='utf-8'))
+            if info['name'] == package:
+                notices.append(f"{package} {info['version']}  {info['license']}")
+    if notices:
+        (target/'Runtime.txt').write_text('\n'.join(notices)+'\n', encoding='utf-8')
+
+
+def smoke_test(exe, cwd, env):
+    # Avoid silently resolving missing DLLs, Tcl or Python from the build environment.
+    clean = env.copy()
+    for key in ('PYTHONHOME', 'PYTHONPATH', 'TCL_LIBRARY', 'TK_LIBRARY', 'VIRTUAL_ENV'):
+        clean.pop(key, None)
+    windows = Path(os.environ['SystemRoot'])
+    clean['PATH'] = os.pathsep.join([str(windows/'System32'), str(windows)])
+    subprocess.run([exe, '--self-test'], cwd=cwd, env=clean, check=True, timeout=90)
+
+
+def build(output):
+    if sys.platform != 'win32' or sys.maxsize < 2**32 or platform.machine().upper() not in ('AMD64', 'X86_64'):
+        raise RuntimeError('Requires x64 Python on Windows x64.')
+    output = output.resolve()
+    checksum = output.with_suffix('.zip.sha256')
+    if (output.is_relative_to(ROOT) or output.suffix.lower() != '.zip'
+            or output.exists() or checksum.exists()):
+        raise ValueError('Choose a new .zip filename outside the source tree.')
+    allowed = set(source_files(ROOT))
+    output.parent.mkdir(parents=True, exist_ok=True)
+    work = ROOT/'build'
+    work.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=work, prefix='win-') as path:
+        stage = Path(path)
+        env = dict(os.environ, TEMP=path, TMP=path, PYINSTALLER_CONFIG_DIR=str(work/'pyinstaller-cache'))
+        env.pop('PYTHONPATH', None)
+        dlls = Path(sys.base_prefix)/'Library/bin'
+        if dlls.is_dir():
+            env['PATH'] = str(dlls) + os.pathsep + env['PATH']
+        subprocess.run([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--onedir', '--windowed',
+                        '--noupx', '--log-level', 'WARN', '--name', NAME,
+                        '--workpath', stage/'analysis', '--distpath', stage/'dist', '--specpath', stage,
+                        '--paths', ROOT/'src', ROOT/'scripts/windows_app.py'], cwd=stage, env=env, check=True)
+        app = stage/'dist'/NAME
+        # No recursive copy from the project: runs, personal inputs and local settings stay behind.
+        for rel in ['LICENSE', 'docs/toolkit.md', 'docs/compatibility.md', 'docs/workflow.md',
+                    *('examples/'+n for n in sorted(EXAMPLES))]:
+            src = ROOT/rel
+            if src not in allowed or src.is_symlink() or src.resolve() != src:
+                raise ValueError('Unexpected public resource: ' + rel)
+            (app/rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, app/rel)
+        license_files(app/'licenses')
+        pending = stage/'windows.zip'
+        with zipfile.ZipFile(pending, 'x', compression=zipfile.ZIP_DEFLATED) as z:
+            for file in sorted(app.rglob('*')):
+                if not file.is_file():
+                    continue
+                relative = file.relative_to(app)
+                if (file.is_symlink() or file.resolve() != file
+                        or relative.parts[0] not in {NAME+'.exe', '_internal', 'licenses', 'LICENSE', 'docs', 'examples'}
+                        or set(relative.parts).intersection({'runs', '.git', 'private', 'backups'})
+                        or file.suffix.lower() in {'.adb', '.ab', '.log', '.tar', '.apk'}
+                        or (file.suffix.lower() in {'.csv', '.json', '.xml'} and
+                            (relative.parts[0] != 'examples' or file.name not in EXAMPLES))):
+                    raise ValueError('Unexpected bundled file: ' + str(relative))
+                z.write(file, file.relative_to(app.parent).as_posix())
+        with zipfile.ZipFile(pending) as z:
+            extracted = stage/'验收 Test'
+            z.extractall(extracted)
+        smoke_test(extracted/NAME/(NAME+'.exe'), stage, env)
+        with pending.open('rb') as src, output.open('xb') as dst:
+            shutil.copyfileobj(src, dst)
+        digest = hashlib.sha256(output.read_bytes()).hexdigest()
+        with checksum.open('x', encoding='ascii') as f:
+            f.write(f'{digest}  {output.name}\n')
+        print(f'Windows x64 self-test passed. {digest}  {output.name}')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--out', required=True, type=Path)
+    build(parser.parse_args().out)

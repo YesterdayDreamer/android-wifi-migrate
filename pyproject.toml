@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wifi-migrate"
-version = "0.3.0"
+version = "0.4.0"
 description = "A Windows companion for organizing and migrating saved Wi-Fi networks across Android devices and brands."
 readme = "README.md"
 requires-python = ">=3.10"

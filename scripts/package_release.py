@@ -37,7 +37,7 @@ def allowed(relative):
     if parts[0] == 'tests':
         return len(parts) == 2 and relative.suffix == '.py'
     if parts[0] == 'scripts':
-        return len(parts) == 2 and parts[1] in ('package_release.py', 'Start-Windows.ps1')
+        return len(parts) == 2 and parts[1] in ('package_release.py', 'Start-Windows.ps1', 'build_windows.py', 'windows_app.py')
     return False
 
 

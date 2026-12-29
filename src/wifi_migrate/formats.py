@@ -95,7 +95,10 @@ def legacy_row(row):
 
 
 def windows_records(data):
-    root = ET.fromstring(data)
+    try:
+        root = ET.fromstring(data)
+    except ET.ParseError as error:
+        raise MigrationError(f'Windows WLAN XML 第 {error.position[0]} 行格式错误，请重新导出。') from error
     def value(name, default=''):
         node = root.find('.//{*}' + name)
         return node.text if node is not None and node.text is not None else default
@@ -120,16 +123,19 @@ def windows_records(data):
 def load(path, password=None):
     path = Path(path)
     if path.is_dir():
-        sources = sorted(path.glob('*.xml'))
+        sources = sorted(p for p in path.iterdir() if p.suffix.lower() == '.xml' and p.is_file())
         if not sources or len(sources) > 10000:
             raise MigrationError('请选择含 Windows WLAN XML 配置的目录。')
         rows, digest = [], hashlib.sha256()
-        for source in sources:
+        for index, source in enumerate(sources, 1):
             if source.stat().st_size > MAX_SETTINGS:
                 raise MigrationError('XML 文件过大。')
             data = source.read_bytes()
             digest.update(data)
-            rows.extend(windows_records(data))
+            try:
+                rows.extend(windows_records(data))
+            except MigrationError as error:
+                raise MigrationError(f'按文件名排序的第 {index} 个 XML 无法导入。{error}') from error
         return normalize(rows), digest.hexdigest(), 'windows-xml-directory'
     with path.open('rb') as stream:
         magic = stream.read(2)
@@ -148,12 +154,31 @@ def load(path, password=None):
         if path.stat().st_size > MAX_SETTINGS:
             raise MigrationError('输入文件过大。')
         data = path.read_bytes()
-        text = data.decode('utf-8-sig')
-        if path.suffix.lower() == '.json':
-            records = json_records(json.loads(text))
+        try:
+            text = data.decode('utf-8-sig')
+        except UnicodeError as error:
+            raise MigrationError('文件编码有误，请将 CSV 或 JSON 另存为 UTF-8 后重试。') from error
+        kind = path.suffix[1:].lower()
+        if kind == 'json':
+            try:
+                records = json_records(json.loads(text))
+            except json.JSONDecodeError as error:
+                raise MigrationError(f'JSON 第 {error.lineno} 行、第 {error.colno} 列格式错误，请检查原文件。') from error
         else:
-            records = normalize([legacy_row(row) for row in csv.DictReader(io.StringIO(text))])
-        return records, hashlib.sha256(data).hexdigest(), path.suffix[1:]
+            reader = csv.DictReader(io.StringIO(text, newline=''), strict=True)
+            rows = []
+            try:
+                fields = reader.fieldnames or []
+                if 'SSID' not in fields or len(set(fields)) != len(fields):
+                    raise MigrationError('CSV 首行需要 SSID 列，且列名不能重复。请使用逗号分隔的 UTF-8 表格。')
+                for row in reader:
+                    if None in row or None in row.values():
+                        raise MigrationError(f'CSV 第 {reader.line_num} 行列数与表头不一致。')
+                    rows.append(legacy_row(row))
+            except csv.Error as error:
+                raise MigrationError(f'CSV 第 {reader.line_num or 1} 行格式异常，请检查引号或字段长度。') from error
+            records = normalize(rows)
+        return records, hashlib.sha256(data).hexdigest(), kind
     data = read_settings(path, password)
     if b'WLANProfile' in data[:4096]:
         records = normalize(windows_records(data))

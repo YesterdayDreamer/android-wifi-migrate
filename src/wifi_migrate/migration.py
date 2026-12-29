@@ -5,6 +5,7 @@ from collections import Counter
 from pathlib import Path
 
 from .errors import MigrationError
+from .reports import write_report
 
 ROUTE_LABELS = {
     'wpm': '手机 App 批量导入', 'helper': '系统确认导入助手',
@@ -19,7 +20,7 @@ def recommend(capabilities, app_records, qr_count):
     if app_records and capabilities.get('system_add_ui_visible') and sdk.isdecimal() and int(sdk) >= 30:
         return 'helper', '检测到 Android 的系统保存入口。手机会逐批请求确认。'
     if qr_count:
-        return 'qr', '可直接用手机系统扫码。'
+        return 'qr', f'有 {qr_count} 张可用二维码。连接新机后也可检测批量导入方式。'
     if app_records:
         return 'wpm', '可生成手机 App 导入文件。请先在手机确认 App 和 Shizuku 可用。'
     return 'adb', '当前结果没有可用二维码或 App 条目，请检查认证类型及设备能力。'
@@ -35,9 +36,7 @@ def record_event(run, route, target, status, *, evidence, count=None, details=No
     if details:
         event['details'] = details
     document['events'].append(event)
-    temporary = path.with_suffix('.tmp')
-    temporary.write_text(json.dumps(document, ensure_ascii=False, indent=2), encoding='utf-8')
-    temporary.replace(path)
+    write_report(path, document)
     return path
 
 

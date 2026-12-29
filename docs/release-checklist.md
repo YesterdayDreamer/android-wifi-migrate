@@ -20,14 +20,9 @@ python scripts/package_release.py --out ../wifi-migrate-source.zip
 
 本地创建发布目录和 ZIP 不等于已发布。需要用户自己指定 GitHub 账户、仓库与上传操作后，再进行联网发布。
 
-## 0.3.0 Beta
+## 0.4.0 Beta
 
-- Repository name: `android-wifi-migrate`
-- Description: Cross-brand Android Wi-Fi migration from your Windows PC. Import, organize, convert, and transfer saved Wi-Fi networks using multiple methods.
-- Topics: `android`, `wifi`, `wifi-migration`, `windows`, `shizuku`, `adb`, `qr-code`, `wifi-backup`
-- Suggested tag: `v0.3.0-beta`. Mark the release as a pre-release.
-- Attach the reviewed source ZIP and checksum. The experimental Android helper APK and its checksum are separate assets.
-
-Suggested release text:
-
-> WiFi Migrate 0.3.0 Beta is a Windows companion for reviewing, converting, and transferring Android Wi-Fi backups. If WiFi Password Manager works on both phones, start with its native backup and restore workflow. This release adds a Windows workflow for mixed sources, conflict review, selective export, QR and PDF output, and source-file archiving. The Android helper and direct ADB writes remain experimental. See the compatibility table for what has been tested on devices.
+1. 在 Windows x64 的独立 Python 3.12 环境中安装依赖。使用 `python -m pip install -r requirements.txt "reportlab>=4,<6" "Pillow>=10" "zxing-cpp>=2.3,<3" "pyinstaller>=6,<7" colorama`。保留 Python、Tcl/Tk 和依赖包的许可文件。
+2. 运行 `python -m unittest discover -s tests -v`，确认有图形环境时 Tk 用例实际执行。检查合成示例的离线转换、二维码解码、PDF、预览和选择范围。
+3. 在仓库外生成两个独立压缩包。源码包使用 `python scripts/package_release.py --out ../android-wifi-migrate-v0.4.0-beta-source.zip`。免安装包使用 `python scripts/build_windows.py --out ../android-wifi-migrate-v0.4.0-beta-windows-x64.zip`。验证解压后 `WiFi-Migrate.exe --self-test` 返回 0。
+4. 检查源码清单、两个 ZIP 与 SHA-256。助手未更改，沿用此前发布的 0.3.0-rc1 Debug APK 和摘要。标记 `v0.4.0-beta` 为预发布，并核对远端标签、附件和摘要。
