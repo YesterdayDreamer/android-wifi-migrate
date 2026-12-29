@@ -1,4 +1,4 @@
-"""The local Windows preview includes only the reviewed ADB triplet when opted in."""
+"""The public Windows bundle requires the executable, DLLs, sources and notices together."""
 import hashlib
 import importlib.util
 import os
@@ -24,7 +24,9 @@ class BundleAdbTests(unittest.TestCase):
         self.app.mkdir(parents=True)
         self.source = self.root / '示例 sdk'
         self.source.mkdir()
-        self.names = ('adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll')
+        self.names = ('adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll', 'NOTICE.txt',
+                      'ADB-NOTICE.txt', 'USB-NOTICE.txt', 'LGPL-2.1.txt', 'LGPL-3.0.txt',
+                      'GPL-3.0.txt', 'README.txt', 'adb-35.0.2-sources.zip')
         self.assertEqual(set(builder.ADB_HASHES), set(self.names))
         digests = {}
         for name in self.names:
@@ -36,7 +38,7 @@ class BundleAdbTests(unittest.TestCase):
         pins.start()
         self.addCleanup(pins.stop)
 
-    def test_opt_in_copies_only_three_files_and_checks_installed_bytes(self):
+    def test_bundle_copies_only_declared_files_and_checks_installed_bytes(self):
         (self.source/'private-note.txt').write_bytes(b'ignored')
         (self.source/'other').mkdir()
         (self.source/'other'/'adb.exe').write_bytes(b'ignored')
@@ -48,6 +50,17 @@ class BundleAdbTests(unittest.TestCase):
         (target/'adb.exe').write_bytes(b'tampered')
         with self.assertRaises(ValueError):
             builder.verify_adb(target)
+
+    def test_sources_or_license_missing_prevents_public_bundle(self):
+        for name in self.names[3:]:
+            with self.subTest(name=name):
+                file = self.source / name
+                data = file.read_bytes()
+                file.unlink()
+                with self.assertRaises(ValueError):
+                    builder.bundle_adb(self.source, self.app)
+                self.assertFalse((self.app/'platform-tools').exists())
+                file.write_bytes(data)
 
     def test_bad_input_is_rejected_before_any_copy(self):
         (self.source/'AdbWinApi.dll').write_bytes(b'unreviewed')

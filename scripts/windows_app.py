@@ -24,6 +24,8 @@ def smoke_test(root):
             if Path(app.adb_path.get()).resolve() != bundled.resolve():
                 raise RuntimeError('Isolated startup did not select the bundled ADB.')
             version = adb_version(bundled)  # No ADB server or phone access.
+            if version != 'ADB 35.0.2-12147458':
+                raise RuntimeError('Unexpected bundled ADB version.')
             app.adb_tool.invoke()
             deadline = time.monotonic() + 12
             while app.busy and time.monotonic() < deadline:
@@ -35,16 +37,7 @@ def smoke_test(root):
                 raise RuntimeError('Bundled ADB settings did not report the expected version.')
             dialog.close()
         elif getattr(sys, 'frozen', False):
-            # Test the clean-install path without depending on a developer's SDK.
-            app.adb_path.set('')
-            app.adb_tool.invoke()
-            window.update()
-            dialog = app.adb_dialog
-            if (not dialog or app.busy or dialog.builtin.instate(['disabled'])
-                    or dialog.builtin['text'] != '一键配置…'
-                    or dialog.offline_button.instate(['disabled'])):
-                raise RuntimeError('ADB setup is unavailable on a clean Windows install.')
-            dialog.close()
+            raise RuntimeError('The Windows release must contain offline ADB.')
         app.read_done(preview_run(root/'examples/synthetic-settings.xml'))
         app.catalog.set_filter('qr')
         app.catalog.select_all()

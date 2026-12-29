@@ -1,6 +1,6 @@
-# WiFi Migrate 0.5.0 Beta
+# WiFi Migrate 0.5.1 Beta
 
-将 Windows x64 ZIP 完整解压到可写目录，保留 `_internal` 文件夹，双击 **WiFi-Migrate.exe**。升级建议解压到新目录，旧版的 `runs` 和归档仍在原目录。源码版请运行 **Start.cmd**。
+将 Windows x64 ZIP 完整解压到可写目录，保留 `_internal` 和 `platform-tools` 文件夹，双击 **WiFi-Migrate.exe**。升级建议解压到新目录，旧版的 `runs` 和归档仍在原目录。源码版请运行 **Start.cmd**。
 
 ## 从导入到扫码
 
@@ -15,7 +15,7 @@
 
 ## 连接手机
 
-扫码和检查已有备份都不需要连接手机。用数据线传输文件或检测设备时，先[配置 ADB](#配置-adb)，在手机上开启 USB 调试并确认授权。分别在旧机和新机页面点「查找设备」，核对所选手机。若唯一在线设备仍被标为旧机，请在来源页点「取消选择」，再从新机页面查找。
+扫码和检查已有备份都不需要连接手机。Windows 免安装版已内置 ADB。使用 USB 时，请确认 Windows 已安装相应驱动，在手机上开启 USB 调试并授权这台电脑。分别在旧机和新机页面点「查找设备」，核对所选手机。若唯一在线设备仍被标为旧机，请在来源页点「取消选择」，再从新机页面查找。
 
 - **从旧手机导入**时，可在手机安装 [Shizuku](https://github.com/RikkaApps/Shizuku/releases) 和 [WiFi Password Manager](https://github.com/Khh-vu/wifi-password-manager/releases)（WPM）。点「启动 Shizuku」，在手机上为 WPM 授权并导出 JSON 或 GZip，再点「从旧手机取回」。若找不到启动文件，请查看 Shizuku 的电脑启动页。旧式 ADB 备份是否可用取决于固件。
 - **迁移到新机**时，勾选网络并点「迁移所选」。需要批量传输时点「生成本地文件…」，按所选路线操作。使用「手机 App」时，在新机启动 Shizuku 并授权 WPM，点「复制兼容 JSON」，在手机上从 Download 文件夹导入。请先少量试用。
@@ -23,7 +23,13 @@
 
 ## 配置 ADB
 
-公开 Windows 包不含 ADB。打开侧栏「配置 ADB」可查看工具来源和路径，点击「测试当前 ADB」检查版本。检查版本不会扫描手机。
+Windows x64 免安装版可离线使用 `platform-tools` 中的 `adb.exe`、`AdbWinApi.dll` 和 `AdbWinUsbApi.dll`。之前手动选择的 ADB 和 `ADB_PATH` 仍优先于内置版本。打开侧栏「配置 ADB」查看当前来源和路径，点「测试当前 ADB」检查版本，或用「切换到内置」恢复内置的 35.0.2 版。检查版本不会扫描手机。
+
+ADB 使用 libusb（LGPL-2.1-or-later）。同目录提供 `README.txt`、`NOTICE.txt`、相关许可证和 `adb-35.0.2-sources.zip`。[ADB 许可和完整构建树指引](adb-sources.md) · [ADB 组件源码](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/download/v0.5.1-beta/adb-35.0.2-sources.zip) · [AOSP 对应版本清单](https://android.googlesource.com/platform/manifest/+/refs/tags/platform-tools-35.0.2/default.xml)
+
+### 源码版配置
+
+Windows 源码版用户可在「配置 ADB」窗口任选一种方式。
 
 1. **在线配置**可点「一键配置…」。阅读并同意 [Google 的条款](https://developer.android.com/studio/terms) 后，程序从 Google 下载 Windows Platform Tools 35.0.2 并校验。
 2. **离线配置**可在联网电脑上下载 [Google 原版 ZIP](https://dl.google.com/android/repository/platform-tools_r35.0.2-win.zip)，将原包复制到本机，点「导入 ZIP…」。请保留原包，解压后重新打包会改变校验值。

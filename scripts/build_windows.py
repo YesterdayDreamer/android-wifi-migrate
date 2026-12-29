@@ -20,12 +20,20 @@ from package_release import EXAMPLES, source_files
 ROOT = Path(__file__).resolve().parents[1]
 NAME = 'WiFi-Migrate'
 
-# Local preview only. The three Google-signed files were reviewed together
-# (Windows Platform Tools 35.0.2-12147458). Recheck the set before upgrading.
+# Keep the signed 35.0.2 binaries, matching source, instructions and notices together.
+# These pins apply only to packaging. Users can select or rebuild their own ADB.
 ADB_HASHES = {
     'adb.exe': '0e606318957baac81b997ccd8ee4bcdff79964a9921da07c716aea3e8d856af7',
     'AdbWinApi.dll': 'db92f418f6c384faeebccadbc592fb339af3d51ecfec3ec04bd3572080247bae',
     'AdbWinUsbApi.dll': '3ba13420d47c60d958e0d5b333440f9895704879bb7c983b55f195717f621a3e',
+    'NOTICE.txt': '51fad5f1496aad5b898f3e2526c433fd6a996d7a11e78a3b35879f4807e3ae00',
+    'ADB-NOTICE.txt': '9e097c628332c9f60d958f4477b5a301c95e7342c0afbc513c61b8b6145f4c40',
+    'USB-NOTICE.txt': 'c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4',
+    'LGPL-2.1.txt': '5df07007198989c622f5d41de8d703e7bef3d0e79d62e24332ee739a452af62a',
+    'LGPL-3.0.txt': 'e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118',
+    'GPL-3.0.txt': '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986',
+    'README.txt': '16eb2b3f2ea62373aff921c143c635f88faac972f2d380bebebce6b95934b944',
+    'adb-35.0.2-sources.zip': 'c0d913962f46fbb6535df5cadaccd9211bcfa69081c674d5020e8f6abb20cdd9',
 }
 
 
@@ -109,7 +117,7 @@ def smoke_test(exe, cwd, env):
     subprocess.run([exe, '--self-test'], cwd=cwd, env=clean, check=True, timeout=90)
 
 
-def build(output, *, adb_dir=None):
+def build(output, *, adb_dir):
     if sys.platform != 'win32' or sys.maxsize < 2**32 or platform.machine().upper() not in ('AMD64', 'X86_64'):
         raise RuntimeError('Requires x64 Python on Windows x64.')
     output = output.resolve()
@@ -117,6 +125,9 @@ def build(output, *, adb_dir=None):
     if (output.is_relative_to(ROOT) or output.suffix.lower() != '.zip'
             or output.exists() or checksum.exists()):
         raise ValueError('Choose a new .zip filename outside the source tree.')
+    verify_adb(adb_dir)
+    if (adb_dir / 'README.txt').read_bytes() != (ROOT / 'docs/adb-sources.md').read_bytes():
+        raise ValueError('Regenerate ADB source materials before packaging.')
     allowed = set(source_files(ROOT))
     output.parent.mkdir(parents=True, exist_ok=True)
     work = ROOT/'build'
@@ -138,7 +149,7 @@ def build(output, *, adb_dir=None):
                         '--paths', ROOT/'src', ROOT/'scripts/windows_app.py'], cwd=stage, env=env, check=True)
         app = stage/'dist'/NAME
         # No recursive copy from the project: runs, personal inputs and local settings stay behind.
-        for rel in ['LICENSE', 'docs/toolkit.md', 'docs/compatibility.md', 'docs/workflow.md',
+        for rel in ['LICENSE', 'docs/toolkit.md', 'docs/adb-sources.md', 'docs/compatibility.md', 'docs/workflow.md',
                     *('examples/'+n for n in sorted(EXAMPLES))]:
             src = ROOT/rel
             if src not in allowed or src.is_symlink() or src.resolve() != src:
@@ -146,10 +157,8 @@ def build(output, *, adb_dir=None):
             (app/rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, app/rel)
         license_files(app/'licenses')
-        allowed_tools = set()
-        if adb_dir is not None:
-            bundle_adb(adb_dir, app)
-            allowed_tools = {'platform-tools/' + name for name in ADB_HASHES}
+        bundle_adb(adb_dir, app)
+        allowed_tools = {'platform-tools/' + name for name in ADB_HASHES}
         pending = stage/'windows.zip'
         with zipfile.ZipFile(pending, 'x', compression=zipfile.ZIP_DEFLATED) as z:
             for file in sorted(app.rglob('*')):
@@ -168,8 +177,7 @@ def build(output, *, adb_dir=None):
         with zipfile.ZipFile(pending) as z:
             extracted = stage/'验收 Test'
             z.extractall(extracted)
-        if adb_dir is not None:
-            verify_adb(extracted/NAME/'platform-tools')
+        verify_adb(extracted/NAME/'platform-tools')
         smoke_test(extracted/NAME/(NAME+'.exe'), stage, env)
         with pending.open('rb') as src, output.open('xb') as dst:
             shutil.copyfileobj(src, dst)
@@ -182,7 +190,7 @@ def build(output, *, adb_dir=None):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', required=True, type=Path)
-    parser.add_argument('--adb-dir', type=Path,
-                        help='Include the reviewed ADB triplet for a local Windows preview only.')
+    parser.add_argument('--adb-dir', type=Path, required=True,
+                        help='Verified Windows bundle produced by scripts/prepare_adb.py.')
     args = parser.parse_args()
     build(args.out, adb_dir=args.adb_dir)

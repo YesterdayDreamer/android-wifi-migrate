@@ -20,6 +20,14 @@ python scripts/package_release.py --out ../wifi-migrate-source.zip
 
 本地创建发布目录和 ZIP 不等于已发布。需要用户自己指定 GitHub 账户、仓库与上传操作后，再进行联网发布。
 
+## 0.5.1 Beta
+
+1. 在 Windows x64 的 Python 3.12 环境安装依赖并运行下方 0.5.0 的测试命令。使用 Google 的 [35.0.2 Windows 原包](https://dl.google.com/android/repository/platform-tools_r35.0.2-win.zip)，保存为 `build/platform-tools_r35.0.2-win.zip`。先核对 [Android SDK 条款](https://developer.android.com/studio/terms)及[组件许可、完整源码和构建树](adb-sources.md)。
+2. 运行 `python scripts/prepare_adb.py --platform-tools build/platform-tools_r35.0.2-win.zip --out build/adb-public`。脚本联网获取指定标签的源码和上游声明，使用仓库 third_party 目录内的 GPLv3 与 LGPLv3 许可全文，校验输入，只保留三个随附程序文件及源码、许可材料。使用 `--cache` 时从本地读取解码后的上游输入。准备目录必须是新目录。
+3. 运行 `python scripts/build_windows.py --out ../android-wifi-migrate-v0.5.1-beta-windows-x64.zip --adb-dir build/adb-public` 和 `python scripts/package_release.py --out ../android-wifi-migrate-v0.5.1-beta-source.zip`。核对 ADB 和两个 DLL 的 Google 签名、所有文件哈希及 Git 清单。解压后用隔离环境运行 `WiFi-Migrate.exe --self-test`，确认无需下载即可读取内置版本。
+4. 另外发布 `build/adb-public/adb-35.0.2-sources.zip`，与 Windows 包中副本保持一致。发布页在二进制下载旁标注 libusb，附组件源码及完整 AOSP 构建树的获取说明。保留未修改的 0.3.0-rc1 Debug APK。四个附件各提供一份 .sha256。回下载核实全部附件、标签和公开源码链接。分发期间保持对应源码可用。
+5. 更新 ADB 版本时同步审查构建依赖、许可、官方签名和完整源码，重新固定输入及产物摘要。公开包在缺少任一组件时必须停止构建。
+
 ## 0.5.0 Beta
 
 1. 在 Windows x64 的独立 Python 3.12 环境中运行 `python -m pip install -r requirements.txt "reportlab>=4,<6" "zxing-cpp>=2.3,<3" "pyinstaller>=6,<7" colorama`，保留运行时和依赖许可文件。

@@ -6,20 +6,22 @@
 >
 > [WiFi Password Manager on GitHub](https://github.com/Khh-vu/wifi-password-manager) · [F-Droid](https://f-droid.org/packages/io.github.wifi_password_manager/) · [Shizuku](https://github.com/RikkaApps/Shizuku)
 
-**Cross-brand Android Wi-Fi Migration Toolkit · 0.5.0 Beta**
+**Cross-brand Android Wi-Fi Migration Toolkit · 0.5.1 Beta**
 
 Merge backups, review conflicts and choose which networks to transfer on Windows. For a few networks, scan QR codes directly from the computer screen with your new phone.
 
 ## Quick Start
 
-**[Windows x64 portable ZIP](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/download/v0.5.0-beta/android-wifi-migrate-v0.5.0-beta-windows-x64.zip)** · [Windows SHA-256](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/download/v0.5.0-beta/android-wifi-migrate-v0.5.0-beta-windows-x64.zip.sha256) · [Source ZIP](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/download/v0.5.0-beta/android-wifi-migrate-v0.5.0-beta-source.zip) · [Source SHA-256](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/download/v0.5.0-beta/android-wifi-migrate-v0.5.0-beta-source.zip.sha256) · [All assets](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/tag/v0.5.0-beta)
+**[Windows x64 portable ZIP](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/download/v0.5.1-beta/android-wifi-migrate-v0.5.1-beta-windows-x64.zip)** · [Windows SHA-256](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/download/v0.5.1-beta/android-wifi-migrate-v0.5.1-beta-windows-x64.zip.sha256) · [Source ZIP](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/download/v0.5.1-beta/android-wifi-migrate-v0.5.1-beta-source.zip) · [Source SHA-256](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/download/v0.5.1-beta/android-wifi-migrate-v0.5.1-beta-source.zip.sha256) · [All assets](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/tag/v0.5.1-beta)
 
-1. Extract the entire ZIP into a writable folder. Keep `_internal` alongside **WiFi-Migrate.exe** and double-click the executable. The unsigned beta includes Python, QR and PDF support. The desktop interface is in Simplified Chinese.
+**The Windows ZIP includes ADB 35.0.2 and its two companion DLLs for offline use.** ADB uses libusb (LGPL-2.1-or-later). [ADB licenses and full build tree guide](docs/adb-sources.md) · [ADB component sources](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/download/v0.5.1-beta/adb-35.0.2-sources.zip) · [Matching AOSP manifest](https://android.googlesource.com/platform/manifest/+/refs/tags/platform-tools-35.0.2/default.xml)
+
+1. Extract the entire ZIP into a writable folder. Keep both `_internal` and `platform-tools` alongside **WiFi-Migrate.exe** and double-click the executable. The unsigned beta includes Python, QR and PDF support. The desktop interface is in Simplified Chinese.
 2. Try **试用示例** for eight fictional networks, click **选择备份文件** to select a backup, or drop a file onto the window. Opening a backup previews it in memory.
 3. Click a network name to inspect it. Tick the boxes beside the networks you want, then choose **迁移所选**. You must check at least one network. The header checkbox selects all matching rows. Selections persist across filters, and the app asks before processing hidden selections.
 4. Choose **手机扫码** and click the tile to reveal a QR code. After scanning, check your phone’s saved networks. Use **导出与管理** to save selected networks or a QR PDF.
 
-**ADB setup for connected phones.** The public Windows ZIP excludes ADB. Open **配置 ADB** in the sidebar and choose **一键配置…** to approve the download and verification of Windows Platform Tools 35.0.2 from Google. You can also import the original ZIP via **导入 ZIP…** or select an existing `adb.exe` via **选择本地文件…**. QR scanning works without ADB. See the [setup guide in Chinese](docs/toolkit.md#配置-adb).
+**QR scanning works without ADB.** For USB transfers, make sure Windows has the appropriate driver, enable USB debugging on the phone and authorize the computer. A previously selected ADB and `ADB_PATH` still take precedence. Open **配置 ADB** to check the active version and path, or choose **切换到内置** to switch to the bundled copy. Source users can download Platform Tools, import the original ZIP or select a local executable. See the [setup guide in Chinese](docs/toolkit.md#配置-adb).
 
 **Running from source** requires Python 3.10+ with Tkinter. Extract the source ZIP and run **Start.cmd**. It creates a local virtual environment and installs dependencies on first launch. For optional PDF support run `.\.venv\Scripts\python.exe -m pip install -e ".[pdf]"` in the project directory.
 
@@ -57,4 +59,6 @@ The source and target phones are selected separately. File transfer, system savi
 
 ## Privacy and license
 
-Data processing is local. Reading Wi-Fi profiles from Windows or retrieving a phone backup saves files on your computer. Backups, CSV/JSON, QR images, PDFs and offline scan sheets can contain passwords. Migration reports may include device identifiers. Clearing the list leaves existing files in place. Check files before sharing them. See [SECURITY.md](SECURITY.md) and the [MIT License](LICENSE).
+Data processing is local. Reading Wi-Fi profiles from Windows or retrieving a phone backup saves files on your computer. Backups, CSV/JSON, QR images, PDFs and offline scan sheets can contain passwords. Migration reports may include device identifiers. Clearing the list leaves existing files in place. Check files before sharing them. See [SECURITY.md](SECURITY.md).
+
+WiFi Migrate’s own code uses the [MIT License](LICENSE). The bundled ADB uses libusb (LGPL-2.1-or-later). The Windows ZIP includes `README.txt`, `NOTICE.txt`, license files and `adb-35.0.2-sources.zip` in `platform-tools`. Maintainers can use the [ADB licenses and full build tree guide](docs/adb-sources.md) to obtain the corresponding build tree. This release adds no new physical device test results.

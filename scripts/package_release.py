@@ -9,7 +9,7 @@ import zipfile
 
 TOP = {'README.md', 'README.en.md', 'README.zh-CN.md', 'LICENSE', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md',
        'pyproject.toml', 'requirements.txt', 'launch.py', 'Start.cmd', '.gitignore', '.gitattributes'}
-DOCS = {'workflow.md', 'compatibility.md', 'cli.md', 'design.md', 'references.md', 'release-checklist.md', 'toolkit.md'}
+DOCS = {'workflow.md', 'compatibility.md', 'cli.md', 'design.md', 'references.md', 'release-checklist.md', 'toolkit.md', 'adb-sources.md'}
 SCREENSHOTS = {'main-interface.png', 'network-catalog.png', 'migration-methods.png'}
 ANDROID = {'settings.gradle.kts', 'app/build.gradle.kts', 'app/src/main/AndroidManifest.xml',
            'app/src/main/java/io/github/wifimigrate/importer/ImportActivity.java'}
@@ -23,6 +23,8 @@ def allowed(relative):
     parts = relative.parts
     if len(parts) == 1:
         return parts[0] in TOP
+    if parts[0] == 'third_party':
+        return len(parts) == 2 and parts[1] in ('GPL-3.0.txt', 'LGPL-3.0.txt')
     if parts[0] == 'docs':
         return ((len(parts) == 2 and parts[1] in DOCS)
                 or (len(parts) == 3 and parts[1] == 'screenshots' and parts[2] in SCREENSHOTS))
@@ -37,7 +39,7 @@ def allowed(relative):
     if parts[0] == 'tests':
         return len(parts) == 2 and relative.suffix == '.py'
     if parts[0] == 'scripts':
-        return len(parts) == 2 and parts[1] in ('package_release.py', 'Start-Windows.ps1', 'build_windows.py', 'windows_app.py')
+        return len(parts) == 2 and parts[1] in ('package_release.py', 'Start-Windows.ps1', 'build_windows.py', 'windows_app.py', 'prepare_adb.py')
     return False
 
 
