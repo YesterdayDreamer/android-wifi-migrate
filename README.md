@@ -6,16 +6,22 @@
 >
 > [WiFi Password Manager · GitHub](https://github.com/Khh-vu/wifi-password-manager) · [F-Droid](https://f-droid.org/packages/io.github.wifi_password_manager/) · [Shizuku](https://github.com/RikkaApps/Shizuku)
 
-**跨品牌 Android Wi-Fi 迁移工具 · 0.5 本机试用版**
+**跨品牌 Android Wi-Fi 迁移工具 · 0.5.0 Beta**
 
-本机试用版 0.5.0.dev2。当前 GitHub 公开版仍为 0.4.0 Beta。
+在 Windows 上合并备份、检查同名冲突，勾选要迁移的网络。只需转移几条网络时，可直接用新手机扫电脑屏幕上的二维码。
 
 ## 快速开始
 
-1. 完整解压 Windows 免安装包并运行 WiFi-Migrate.exe。源码版运行 Start.cmd。本机试用包内置 ADB，可从侧栏「配置 ADB」查看路径和测试版本。
-2. 导入备份或试用 8 条示例。文件默认仅在内存中读取。
-3. 明确勾选要迁移的网络，点击「迁移所选」。可在应用内直接扫码，或在「导出与管理」中按需保存文件。
-4. 批量导入需选择合适的迁移方式，手机保存和自动重连需在手机上核对。详见[操作指南](docs/toolkit.md)。
+**[下载 Windows x64 免安装版](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/download/v0.5.0-beta/android-wifi-migrate-v0.5.0-beta-windows-x64.zip)** · [Windows SHA-256](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/download/v0.5.0-beta/android-wifi-migrate-v0.5.0-beta-windows-x64.zip.sha256) · [源码包](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/download/v0.5.0-beta/android-wifi-migrate-v0.5.0-beta-source.zip) · [源码 SHA-256](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/download/v0.5.0-beta/android-wifi-migrate-v0.5.0-beta-source.zip.sha256) · [全部附件](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/tag/v0.5.0-beta)
+
+1. 将 ZIP 完整解压到可写文件夹，保留 `_internal` 目录，双击 **WiFi-Migrate.exe**。已包含 Python、二维码和 PDF 支持。此测试版未做代码签名。
+2. 点击「试用示例」体验 8 条虚构网络，或点击「选择备份文件」、直接拖入备份。打开文件默认只在内存中预览。
+3. 点击网络名称查看详情，勾选左侧方框后再点「迁移所选」。表头方框可全选当前筛选结果。切换筛选时保留勾选，处理隐藏项前会提示确认。
+4. 选择「手机扫码」，点击图块显示二维码。扫码后在手机的已保存网络中核对。需要文件时，可用「导出与管理」保存所选网络或二维码 PDF。
+
+**扫码无需 ADB。** 连接手机时，打开侧栏「配置 ADB」。公开 Windows 包不含 ADB，可点「一键配置…」，同意后从 Google 下载并校验 Windows Platform Tools 35.0.2。也可用「导入 ZIP…」载入同版原包，或用「选择本地文件…」指定已有的 `adb.exe`。详见[操作指南](docs/toolkit.md#配置-adb)。
+
+**源码启动**需要带 Tkinter 的 Python 3.10 或更新版本。解压源码包后双击 **Start.cmd**，首次启动会创建独立环境并安装依赖。可在源码目录运行 `.\.venv\Scripts\python.exe -m pip install -e ".[pdf]"` 安装可选 PDF 支持。
 
 ## 界面预览
 
@@ -51,4 +57,4 @@
 
 ## 隐私与许可证
 
-数据在本地处理。备份、CSV/JSON、二维码、PDF 和内嵌二维码的离线 HTML 都可能含有凭据。迁移报告也可能含设备标识。公开分享前请检查文件内容。详见 [SECURITY.md](SECURITY.md) 和 [MIT 许可证](LICENSE)。
+数据在本地处理。读取本机 Wi-Fi 和从手机取回备份会在电脑上保存文件。备份、CSV/JSON、二维码、PDF 和离线扫码页可能含有密码，迁移报告可能含设备标识。清空列表不会删除已生成的文件。公开分享前请检查内容。详见 [SECURITY.md](SECURITY.md) 和 [MIT 许可证](LICENSE)。

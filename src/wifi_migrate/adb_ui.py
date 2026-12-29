@@ -1,12 +1,21 @@
 """Explicit ADB settings. Checking the client never starts the server or scans phones."""
 
 from pathlib import Path
+import sys
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import threading
 import webbrowser
 
-from .adb_runtime import ADB_NAME, OFFICIAL_PAGE, adb_version, bundled_adb, install_platform_tools, remember
+from .adb_runtime import (
+    ADB_NAME,
+    OFFICIAL_PAGE,
+    adb_version,
+    bundled_adb,
+    install_platform_tools,
+    install_windows_adb,
+    remember,
+)
 from .errors import MigrationError
 from .skin import BG, PAPER, TEAL, MUTED, WARN, MINT, icon, label, card, ScrollPage
 
@@ -56,9 +65,7 @@ class AdbSettings(tk.Toplevel):
         self.path = label(body, anchor='w', color=MUTED, size=9, justify='left', wraplength=500)
         self.path.pack(fill='x', pady=(9, 13))
         self.path.bind('<Configure>', lambda e: self.path.configure(wraplength=max(200, e.width - 3)))
-        self.builtin = self.choice(
-            body, '使用内置版本', '跟随当前程序，无需下载或设置环境变量。', '切换到内置', self.restore
-        )
+        self.builtin = self.choice(body, '', '', '切换到内置', self.restore)
         self.choose_button = self.choice(
             body,
             '使用已有工具',
@@ -66,9 +73,18 @@ class AdbSettings(tk.Toplevel):
             '选择本地文件…',
             self.choose,
         )
-        self.download_button = self.choice(
-            body, 'Google Platform Tools', '需要联网，已有下载将优先复用。', '下载或复用…', self.download
-        )
+        if sys.platform == 'win32':
+            self.offline_button = self.choice(
+                body,
+                '离线配置',
+                '选择 Google 原版 platform-tools_r35.0.2-win.zip。',
+                '导入 ZIP…',
+                self.import_zip,
+            )
+        else:
+            self.download_button = self.choice(
+                body, 'Google Platform Tools', '需要联网，已有下载将优先复用。', '下载或复用…', self.download
+            )
         ttk.Button(
             body,
             text='查看 Google 下载页和条款  ↗',
@@ -115,8 +131,9 @@ class AdbSettings(tk.Toplevel):
         row = ttk.Frame(parent)
         row.pack(fill='x', pady=10)
         button = self.button(row, caption, callback)
-        label(row, title, 10, True).pack(anchor='w')
-        note = label(row, hint, 9, color=MUTED, justify='left', anchor='w', wraplength=325)
+        button.heading = label(row, title, 10, True)
+        button.heading.pack(anchor='w')
+        button.note = note = label(row, hint, 9, color=MUTED, justify='left', anchor='w', wraplength=325)
         note.pack(fill='x', pady=(3, 0))
         note.bind('<Configure>', lambda e: note.configure(wraplength=max(160, e.width - 2)))
         return button
@@ -133,14 +150,28 @@ class AdbSettings(tk.Toplevel):
         active = included and path and Path(path) == included
         self.badge.configure(text=source_label(path))
         self.path.configure(text=path or '当前没有可用路径。')
-        self.builtin.configure(text='正在使用' if active else '切换到内置' if included else '未随包提供')
+        setup = not included and sys.platform == 'win32'
+        self.builtin.heading.configure(text='自动配置 ADB' if setup else '使用内置版本')
+        self.builtin.note.configure(
+            text=(
+                '从 Google 下载 35.0.2，校验后可离线使用。'
+                if setup
+                else '程序目录中的 platform-tools，无需修改环境变量。'
+            )
+        )
+        self.builtin.configure(
+            text=(
+                '一键配置…' if setup else '正在使用' if active else '切换到内置' if included else '未随包提供'
+            ),
+            style='Solid.TButton' if setup and not path else 'White.TButton',
+        )
         for button in self.buttons:
             blocked = (
                 self.app.busy
                 or button == self.test_button
                 and not path
                 or button == self.builtin
-                and (active or not included)
+                and (active or not included and not setup)
             )
             button.state(['disabled' if blocked else '!disabled'])
         self.finish.state(['disabled' if self.app.busy else '!disabled'])
@@ -208,14 +239,31 @@ class AdbSettings(tk.Toplevel):
         path = bundled_adb()
         if path:
             self.run('正在验证内置工具…', lambda: remember(path), True)
+        elif sys.platform == 'win32':
+            self.download()
         else:
             self.refresh()
             self.info.configure(text='内置文件不完整，请重新解压程序。', fg=WARN)
 
+    def import_zip(self):
+        path = filedialog.askopenfilename(
+            parent=self,
+            title='选择 Google 官方 platform-tools_r35.0.2-win.zip',
+            filetypes=[('Platform Tools 35.0.2', '*.zip')],
+        )
+        if path:
+            self.run('正在校验离线包…', lambda: install_windows_adb(lambda *_: None, archive=path), True)
+
     def download(self):
         if not messagebox.askokcancel(
             'Google Platform Tools',
-            '将复用已下载的工具，或从 Google 下载到本机并切换。使用前请阅读并同意 Android SDK 条款。',
+            (
+                '从 Google 下载 Windows Platform Tools 35.0.2（约 6.4 MB）。校验成功后将 ADB 放在程序旁，'
+                '目录已占用或不可写时使用本机缓存。'
+                if sys.platform == 'win32'
+                else '将复用已下载的工具，或从 Google 下载到本机并切换。'
+            )
+            + '\n\n请先阅读 Google 下载页的 Android SDK 条款。同意并继续？',
             parent=self,
         ):
             return

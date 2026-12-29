@@ -1,5 +1,7 @@
 """Locate an existing ADB or install Google's Platform Tools on demand."""
 
+import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -19,6 +21,9 @@ PROJECT = (
 )
 OFFICIAL_PAGE = 'https://developer.android.com/tools/releases/platform-tools#downloads'
 GOOGLE_DOWNLOAD = 'https://dl.google.com/android/repository/platform-tools-latest-'
+WINDOWS_URL = 'https://dl.google.com/android/repository/platform-tools_r35.0.2-win.zip'
+WINDOWS_SHA256 = '2975a3eac0b19182748d64195375ad056986561d994fffbdc64332a516300bb9'
+WINDOWS_FILES = ('adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll', 'NOTICE.txt')
 ADB_NAME = 'adb.exe' if os.name == 'nt' else 'adb'
 
 
@@ -49,9 +54,7 @@ def discover(project=PROJECT, state=None):
     candidates = [saved, os.environ.get('ADB_PATH'), bundled]
     nearby = (project, project.parent, project.parent.parent)
     candidates += [root / 'platform-tools' / ADB_NAME for root in nearby[1:]]
-    candidates += [
-        root / folder / ADB_NAME for root in nearby for folder in ('tools/adb', '工具/adb', 'adb')
-    ]
+    candidates += [root / folder / ADB_NAME for root in nearby for folder in ('tools/adb', '工具/adb', 'adb')]
     candidates += [state / 'tools/platform-tools' / ADB_NAME, shutil.which('adb')]
     for name in ('ANDROID_HOME', 'ANDROID_SDK_ROOT'):
         if os.environ.get(name):
@@ -135,9 +138,69 @@ def unpack_platform_tools(archive, destination):
     return executable
 
 
+def _windows_package(progress, archive):
+    # Authenticate the exact bytes subsequently opened by ZipFile, even for local imports.
+    data = io.BytesIO()
+    try:
+        with Path(archive).open('rb') if archive is not None else urlopen(WINDOWS_URL, timeout=25) as stream:
+            total = 0 if archive is not None else int(stream.headers.get('Content-Length') or 0)
+            for chunk in iter(lambda: stream.read(256 * 1024), b''):
+                if data.tell() + len(chunk) > 16 * 1024 * 1024:
+                    raise MigrationError('文件过大，请选择 Windows Platform Tools 35.0.2 官方 ZIP。')
+                data.write(chunk)
+                progress(data.tell(), total)
+    except OSError as error:
+        message = (
+            '无法打开 ZIP，请检查文件。' if archive else '无法连接 Google，可导入离线 ZIP 或选择本地文件。'
+        )
+        raise MigrationError(message) from error
+    if hashlib.sha256(data.getbuffer()).hexdigest() != WINDOWS_SHA256:
+        raise MigrationError('校验未通过。请使用未修改的 platform-tools_r35.0.2-win.zip。')
+    return data
+
+
+def install_windows_adb(progress, *, archive=None, project=None, state=None):
+    """Prepare a portable ADB after explicit consent, without replacing a user's SDK."""
+    state = Path(state) if state is not None else app_data()
+    if project is None and getattr(sys, 'frozen', False):
+        project = PROJECT
+    data = _windows_package(progress, archive)
+    with zipfile.ZipFile(data) as package:
+        files = {name: package.read('platform-tools/' + name) for name in WINDOWS_FILES}
+    locations = [state / 'tools']
+    if project is not None:
+        locations.insert(0, Path(project))
+    for parent in locations:
+        target = parent / 'platform-tools'
+        try:
+            if target.exists() or target.is_symlink():
+                # Reuse only if every required file still matches the verified archive.
+                if any(
+                    not (target / name).is_file()
+                    or (target / name).stat().st_size != len(content)
+                    or (target / name).read_bytes() != content
+                    for name, content in files.items()
+                ):
+                    continue
+            else:
+                parent.mkdir(parents=True, exist_ok=True)
+                with tempfile.TemporaryDirectory(dir=parent, prefix='.adb-') as tmp:
+                    stage = Path(tmp) / 'platform-tools'
+                    stage.mkdir()
+                    for name, content in files.items():
+                        (stage / name).write_bytes(content)
+                    stage.rename(target)
+        except OSError:
+            continue
+        return remember(target / 'adb.exe', state, project=project)
+    raise MigrationError('目录不可写或已有其他版本。请改用「选择本地文件」指定已有的 adb.exe。')
+
+
 def install_platform_tools(progress, state=None):
     state = Path(state) if state is not None else app_data()
-    platform = {'win32': 'windows', 'darwin': 'darwin', 'linux': 'linux'}.get(sys.platform)
+    if sys.platform == 'win32':
+        return install_windows_adb(progress, state=state)
+    platform = {'darwin': 'darwin', 'linux': 'linux'}.get(sys.platform)
     if platform is None:
         raise MigrationError('当前平台请手动选择 ADB。')
     tools = state / 'tools'

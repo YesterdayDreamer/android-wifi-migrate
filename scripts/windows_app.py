@@ -34,6 +34,17 @@ def smoke_test(root):
                     or dialog.badge['text'] != '内置 ADB'):
                 raise RuntimeError('Bundled ADB settings did not report the expected version.')
             dialog.close()
+        elif getattr(sys, 'frozen', False):
+            # Test the clean-install path without depending on a developer's SDK.
+            app.adb_path.set('')
+            app.adb_tool.invoke()
+            window.update()
+            dialog = app.adb_dialog
+            if (not dialog or app.busy or dialog.builtin.instate(['disabled'])
+                    or dialog.builtin['text'] != '一键配置…'
+                    or dialog.offline_button.instate(['disabled'])):
+                raise RuntimeError('ADB setup is unavailable on a clean Windows install.')
+            dialog.close()
         app.read_done(preview_run(root/'examples/synthetic-settings.xml'))
         app.catalog.set_filter('qr')
         app.catalog.select_all()

@@ -41,7 +41,7 @@ class Deck(ttk.Frame):
 class Workspace:
     def build_shell(self):
         root = self.root
-        root.title(f'WiFi Migrate   ·   {__version__}   本地试用')
+        root.title(f'WiFi Migrate   ·   {__version__} Beta')
         width, height = root.winfo_screenwidth(), root.winfo_screenheight()
         root.geometry(f'{min(1120,width-32)}x{min(748,height-88)}')
         root.minsize(min(790, width - 16), min(560, height - 72))

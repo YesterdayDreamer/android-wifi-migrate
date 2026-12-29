@@ -124,6 +124,32 @@ class SettingsTests(unittest.TestCase):
             client.assert_not_called()
             save.assert_not_called()
 
+    @unittest.skipUnless(os.name == 'nt', 'Windows portable setup')
+    def test_first_use_needs_consent_and_can_import_offline(self):
+        self.app.adb_path.set('')
+        with (
+            patch('wifi_migrate.adb_ui.bundled_adb', return_value=None) as included,
+            patch('wifi_migrate.adb_ui.messagebox.askokcancel', return_value=False) as ask,
+            patch('wifi_migrate.adb_ui.install_platform_tools') as download,
+            patch('wifi_migrate.adb_ui.filedialog.askopenfilename', return_value='tools.zip'),
+            patch('wifi_migrate.adb_ui.install_windows_adb', return_value=(self.tool, 'ADB test')) as offline,
+        ):
+            dialog = self.app.configure_adb()
+            self.assertEqual(dialog.builtin['text'], '一键配置…')
+            dialog.builtin.invoke()
+            ask.assert_called_once()
+            download.assert_not_called()
+            self.assertFalse(self.app.busy)
+            self.assertFalse(self.app.adb_path.get())
+            included.return_value = self.tool
+            dialog.offline_button.invoke()
+            self.wait()
+            self.assertEqual(offline.call_args.kwargs['archive'], 'tools.zip')
+            self.assertEqual(self.app.adb_path.get(), str(self.tool))
+            self.assertEqual(dialog.badge['text'], '内置 ADB')
+            self.assertTrue(dialog.builtin.instate(['disabled']))
+            dialog.close()
+
     def test_failed_check_keeps_path_and_retry_works(self):
         self.version.side_effect = [MigrationError('无法启动'), 'ADB 35.0.2']
         with patch('wifi_migrate.gui.log_failure'), patch('wifi_migrate.gui.messagebox.showerror') as modal:

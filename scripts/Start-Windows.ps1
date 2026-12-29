@@ -46,9 +46,11 @@ if ($LASTEXITCODE -ne 0) {
     & $environmentPython -m pip install --disable-pip-version-check -r (Join-Path $project 'requirements.txt')
     if ($LASTEXITCODE -ne 0) {
         if ($SetupOnly) { throw '依赖下载失败，可按 README 手动安装。' }
-        Write-Warning '依赖下载未完成。仍可尝试打开已有配置及导出 CSV/JSON；二维码和加密备份可能不可用。'
+        Write-Warning '部分依赖下载未完成。二维码和加密备份可能不可用。'
     }
 }
+& $environmentPython -c "import tkinter, PIL.ImageTk, PIL.ImageDraw"
+if ($LASTEXITCODE -ne 0) { throw '桌面版需要 Tkinter 和 Pillow。请检查 Python 安装及网络后重试，或下载 Windows 免安装包。' }
 if ($SetupOnly) { Write-Host '项目环境已准备好。'; exit 0 }
 & $environmentPython (Join-Path $project 'launch.py') gui
 exit $LASTEXITCODE

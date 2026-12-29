@@ -6,22 +6,22 @@
 >
 > [WiFi Password Manager on GitHub](https://github.com/Khh-vu/wifi-password-manager) · [F-Droid](https://f-droid.org/packages/io.github.wifi_password_manager/) · [Shizuku](https://github.com/RikkaApps/Shizuku)
 
-**Cross-brand Android Wi-Fi Migration Toolkit · 0.4.0 Beta**
+**Cross-brand Android Wi-Fi Migration Toolkit · 0.5.0 Beta**
 
-A Windows companion for organizing backups, reviewing conflicts, and selecting networks to transfer. Use it when the phones need different restore methods, when merging backups, or when your source is a legacy ADB backup or a Windows WLAN profile.
+Merge backups, review conflicts and choose which networks to transfer on Windows. For a few networks, scan QR codes directly from the computer screen with your new phone.
 
 ## Quick Start
 
-**[Windows x64 portable ZIP](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/download/v0.4.0-beta/android-wifi-migrate-v0.4.0-beta-windows-x64.zip)** · [Source ZIP](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/download/v0.4.0-beta/android-wifi-migrate-v0.4.0-beta-source.zip) · [All assets and checksums](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/tag/v0.4.0-beta)
+**[Windows x64 portable ZIP](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/download/v0.5.0-beta/android-wifi-migrate-v0.5.0-beta-windows-x64.zip)** · [Windows SHA-256](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/download/v0.5.0-beta/android-wifi-migrate-v0.5.0-beta-windows-x64.zip.sha256) · [Source ZIP](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/download/v0.5.0-beta/android-wifi-migrate-v0.5.0-beta-source.zip) · [Source SHA-256](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/download/v0.5.0-beta/android-wifi-migrate-v0.5.0-beta-source.zip.sha256) · [All assets](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/tag/v0.5.0-beta)
 
-1. Extract the entire Windows package into a writable folder. Keep `_internal` alongside **WiFi-Migrate.exe** and double-click the executable. It includes Python, QR and PDF support. This beta is unsigned. The desktop interface is in Simplified Chinese.
-2. Try **试用示例** for eight fictional networks or **仅预览** for an in-memory preview of your own backup. You can filter, merge and inspect records before writing any output.
-3. Select networks and choose **迁移所选**. Without a selection the app uses the filtered rows. It preserves selections across filters and asks before processing hidden selections.
-4. **打开备份** exports the entire backup to `runs/`. Clearing the list leaves existing files in place.
+1. Extract the entire ZIP into a writable folder. Keep `_internal` alongside **WiFi-Migrate.exe** and double-click the executable. The unsigned beta includes Python, QR and PDF support. The desktop interface is in Simplified Chinese.
+2. Try **试用示例** for eight fictional networks, click **选择备份文件** to select a backup, or drop a file onto the window. Opening a backup previews it in memory.
+3. Click a network name to inspect it. Tick the boxes beside the networks you want, then choose **迁移所选**. You must check at least one network. The header checkbox selects all matching rows. Selections persist across filters, and the app asks before processing hidden selections.
+4. Choose **手机扫码** and click the tile to reveal a QR code. After scanning, check your phone’s saved networks. Use **导出与管理** to save selected networks or a QR PDF.
 
-For a source installation, install Python 3.10+ with Tkinter, extract the source ZIP and run **Start.cmd**. It creates a local virtual environment and installs dependencies on first launch. For optional PDF support use `.\.venv\Scripts\python.exe -m pip install -e ".[pdf]"` in the project directory.
+**ADB setup for connected phones.** The public Windows ZIP excludes ADB. Open **配置 ADB** in the sidebar and choose **一键配置…** to approve the download and verification of Windows Platform Tools 35.0.2 from Google. You can also import the original ZIP via **导入 ZIP…** or select an existing `adb.exe` via **选择本地文件…**. QR scanning works without ADB. See the [setup guide in Chinese](docs/toolkit.md#配置-adb).
 
-ADB is only needed when using a connected phone. You can select an existing installation or download it from Google. See the [guide in Chinese](docs/toolkit.md).
+**Running from source** requires Python 3.10+ with Tkinter. Extract the source ZIP and run **Start.cmd**. It creates a local virtual environment and installs dependencies on first launch. For optional PDF support run `.\.venv\Scripts\python.exe -m pip install -e ".[pdf]"` in the project directory.
 
 ## Screenshots
 
@@ -57,4 +57,4 @@ The source and target phones are selected separately. File transfer, system savi
 
 ## Privacy and license
 
-Data processing is local. Backups, CSV/JSON, QR images, PDF, and offline HTML with embedded QR images can contain credentials. Migration reports can include device identifiers. Check files before sharing them. See [SECURITY.md](SECURITY.md) and the [MIT License](LICENSE).
+Data processing is local. Reading Wi-Fi profiles from Windows or retrieving a phone backup saves files on your computer. Backups, CSV/JSON, QR images, PDFs and offline scan sheets can contain passwords. Migration reports may include device identifiers. Clearing the list leaves existing files in place. Check files before sharing them. See [SECURITY.md](SECURITY.md) and the [MIT License](LICENSE).
