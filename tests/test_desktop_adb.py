@@ -88,6 +88,25 @@ class SettingsTests(unittest.TestCase):
         self.assertFalse(self.app.busy)
         self.assertFalse(self.errors)
 
+    def test_sidebar_mouse_press_and_release_opens_settings_once(self):
+        self.root.geometry('1120x748')
+        self.root.deiconify()
+        self.root.update()
+        button = self.app.adb_tool
+        self.assertTrue(button.winfo_ismapped())
+        for event in ('<Enter>', '<ButtonPress-1>', '<ButtonRelease-1>'):
+            button.event_generate(event, x=button.winfo_width() // 2, y=button.winfo_height() // 2)
+            self.root.update()
+        self.wait()
+        dialog = self.app.adb_dialog
+        self.assertIsNotNone(dialog)
+        self.assertTrue(dialog.winfo_viewable())
+        self.assertEqual(dialog.badge['text'], '内置 ADB')
+        self.assertEqual(dialog.version['text'], 'ADB 35.0.2')
+        self.version.assert_called_once()
+        dialog.finish.invoke()
+        self.assertIsNone(self.app.adb_dialog)
+
     def test_settings_opens_from_both_phone_pages_and_sidebar(self):
         self.version.assert_not_called()
         with patch('wifi_migrate.gui.Adb') as client, patch('wifi_migrate.adb_ui.remember') as save:
