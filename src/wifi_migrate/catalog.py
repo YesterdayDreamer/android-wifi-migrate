@@ -47,7 +47,7 @@ class CatalogIndex:
 
     def __init__(self, records):
         labels = classify(records)
-        self._same_name = set(labels)
+        self.same_names = set(labels)
         self.values = {
             row['id']: (row['ssid'], ', '.join(row['security']), labels.get(row['id']) or portability(row))
             for row in records
@@ -61,7 +61,7 @@ class CatalogIndex:
         if order not in self._orders:
             def field(key):
                 if column == 2:
-                    return (key in self._same_name, self._keys[key][column])
+                    return (key in self.same_names, self._keys[key][column])
                 return self._keys[key][column]
             self._orders[order] = sorted(self._keys, key=field, reverse=reverse)
         ordered = self._orders[order]
@@ -71,6 +71,6 @@ class CatalogIndex:
         matches = []
         for key in ordered:
             name, security, status = self._keys[key]
-            if (not same_name or key in self._same_name) and (needle in name or needle in security or needle in status):
+            if (not same_name or key in self.same_names) and (needle in name or needle in security or needle in status):
                 matches.append(key)
         return matches

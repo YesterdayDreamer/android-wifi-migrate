@@ -1,214 +1,472 @@
-"""Local network browser and selection for derived exports."""
-from pathlib import Path
-import hashlib
+"""An explicit selection never expands implicitly when a filter changes."""
+
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
+from pathlib import Path
+import hashlib
 
 from .catalog import CatalogIndex
+from .core import qr_values
 from .pdf import export_pdf
 from .outputs import export_run
 from .workflow import new_run
+from .skin import style_workbench, icon, label, ScrollPage, BG, PAPER, LINE, MUTED, TEAL, WARN, MINT, face
 
 
 def build_catalog(workbench, window):
-    records, run = workbench.records, workbench.run_path
-    index = CatalogIndex(records)
-    by_id = {row['id']: row for row in records}
-    controls = ttk.Frame(window, padding=(0, 4))
-    controls.pack(fill='x')
-    query = tk.StringVar(window)
-    ttk.Label(controls, text='名称 / 认证 / 检查结果').pack(side='left')
-    entry = ttk.Entry(controls, textvariable=query, width=12)
-    entry.pack(side='left', padx=8, fill='x', expand=True)
-    same_name = tk.BooleanVar(window)
-    ttk.Checkbutton(controls, text='只看同名', variable=same_name).pack(side='left')
-    actions = ttk.Frame(window, padding=(0, 6))
-    actions.pack(side='bottom', fill='x')
-    table = ttk.Frame(window)
-    table.pack(fill='both', expand=True)
-    columns = [('ssid', '名称', 290), ('security', '认证', 210), ('status', '检查结果', 140)]
-    tree = ttk.Treeview(table, columns=[key for key, _, _ in columns], height=7,
-                        show='headings', selectmode='extended')
-    scroll = ttk.Scrollbar(table, orient='vertical', command=tree.yview)
-    tree.configure(yscrollcommand=scroll.set)
-    scroll.pack(side='right', fill='y')
-    tree.pack(fill='both', expand=True)
-    sort_column, reverse = 0, False
-    visible = index.matching()
-    hidden_selection = set()
-    pending = None
+    return Catalog(workbench, window)
 
-    def feedback(*_):
-        picked = tree.selection()
-        count = len(picked) + len(hidden_selection)
-        text = f'匹配 {len(visible)} / {len(records)}'
-        if count:
-            text += f' · 已选 {count}'
-            if hidden_selection:
-                text += f'（隐藏 {len(hidden_selection)}）'
-        elif visible:
-            text += ' · 未选时使用匹配项'
+
+class Catalog:
+    def __init__(self, app, parent):
+        self.app, self.parent = app, parent
+        style_workbench(parent._root())
+        self.records = app.records
+        self.index = CatalogIndex(self.records)
+        self.by_id = {r['id']: r for r in self.records}
+        self.scannable = {r['id'] for r in self.records if qr_values(r)[0] is not None}
+        self.problems = {
+            k
+            for k, (_, _, status) in self.index.values.items()
+            if status not in ('可生成二维码', '扫码仅兼容 WPA2')
+        }
+        self.checked = set()
+        self.current = None
+        self.visible = self.index.matching()
+        self.visible_set = set(self.visible)
+        self.pending = None
+        self.column, self.reverse = 0, False
+        self.filter = 'all'
+        self.query = tk.StringVar(parent)
+        self.query_row()
+        self.footer()
+        self.table()
+        self.new_details()
+        self.feedback()
+        self.trace = self.query.trace_add('write', self.schedule)
+        self.tree.bind('<Destroy>', self.dispose)
+        self.entry.bind('<Escape>', self.reset_filters)
+        self.tree.bind('<Control-a>', self.select_all)
+        self.tree.bind('<Escape>', self.clear_selection)
+        self.tree.bind('<Button-1>', self.on_click)
+        self.tree.bind('<space>', self.on_space)
+        for key in ('Up', 'Down', 'Home', 'End'):
+            self.tree.bind('<' + key + '>', self.on_arrow)
+
+    def query_row(self):
+        bar = ttk.Frame(self.parent, style='Page.TFrame')
+        bar.pack(fill='x', pady=(0, 12))
+        self.entry = ttk.Entry(bar, textvariable=self.query, width=10)
+        self.entry.pack(side='left', fill='x', expand=True, padx=(0, 10))
+        self.hint = label(
+            self.entry,
+            '  搜索网络或认证',
+            color=MUTED,
+            image=icon(bar, 'search', MUTED, 17),
+            compound='left',
+        )
+        self.hint.bind('<Button-1>', lambda _: self.entry.focus_set())
+        self.entry.bind('<FocusIn>', lambda _: self.hint.place_forget())
+        self.entry.bind('<FocusOut>', lambda _: self.placeholder())
+        self.placeholder()
+        self.filters = {}
+        for key, title, n in [
+            ('all', '全部', len(self.records)),
+            ('qr', '可扫码', len(self.scannable)),
+            ('check', '需核对', len(self.problems)),
+            ('same', '同名', len(self.index.same_names)),
+        ]:
+            b = ttk.Button(
+                bar,
+                text=f'{title} {n}',
+                command=lambda key=key: self.set_filter(key),
+                padding=(10, 8),
+                cursor='hand2',
+                style='Picked.TButton' if key == 'all' else 'TButton',
+            )
+            b.pack(side='left', padx=(5, 0))
+            self.filters[key] = b
+        self.reset = ttk.Button(
+            bar, text='重置', command=self.reset_filters, style='Link.TButton', cursor='hand2'
+        )
+        self.reset.pack(side='left', padx=(4, 0))
+
+    def placeholder(self):
+        if self.query.get() or self.parent.focus_get() is self.entry:
+            self.hint.place_forget()
         else:
-            text += ' · 请调整筛选'
-        summary.configure(text=text)
-        clear_button.state(['!disabled' if count else 'disabled'])
-        all_button.state(['!disabled' if visible else 'disabled'])
-        password_button.state(['!disabled' if len(picked) == count == 1 else 'disabled'])
-        for button in batch_buttons:
-            button.state(['!disabled' if count or visible else 'disabled'])
+            self.hint.place(x=9, rely=0.5, anchor='w')
 
-    def refresh():
-        nonlocal visible, hidden_selection, pending
-        if pending is not None:
-            tree.after_cancel(pending)
-            pending = None
-        matches = index.matching(query.get(), same_name.get(), sort_column, reverse)
-        if matches != visible:
-            # Detached Tk items may retain stale selection bits. Reapply only
-            # the IDs that still belong to the explicit cross-filter selection.
-            selected = hidden_selection.union(tree.selection())
-            focus = tree.focus()
-            tree.set_children('', *matches)
-            visible = matches
-            hidden_selection = selected.difference(matches)
-            tree.selection_set(tuple(selected - hidden_selection))
-            if focus and focus in matches:
-                tree.see(focus)
-            else:
-                tree.focus('')
-                tree.yview_moveto(0)
-        feedback()
+    def footer(self):
+        bar = ttk.Frame(self.parent, style='Page.TFrame')
+        bar.pack(side='bottom', fill='x', pady=(14, 0))
+        self.go = ttk.Button(bar, style='Primary.TButton', command=self.migrate, cursor='hand2')
+        self.go.pack(side='right')
+        self.export = ttk.Button(bar, text='导出与管理  ▾', command=self.export_options, cursor='hand2')
+        self.export.pack(side='right', padx=9)
+        self.summary = label(bar, bg=BG, bold=True)
+        self.summary.pack(side='left')
+        self.only = ttk.Button(
+            bar, text='仅留可见', command=self.keep_visible, style='Link.TButton', cursor='hand2'
+        )
+        self.clear = ttk.Button(
+            bar, text='清空勾选', command=self.clear_selection, style='Link.TButton', cursor='hand2'
+        )
+        self.clear.pack(side='left', padx=4)
 
-    def schedule(*_):
-        nonlocal pending
-        if pending is None:
-            pending = tree.after_idle(refresh)
+    def table(self):
+        body = tk.Frame(self.parent, bg=BG)
+        body.pack(fill='both', expand=True)
+        self.detail = tk.Frame(body, width=238, bg=PAPER, highlightthickness=1, highlightbackground=LINE)
+        self.detail.pack_propagate(False)
+        scroll = ScrollPage(self.detail, padding=12)
+        scroll.pack(fill='both', expand=True)
+        self.detail_body = scroll.body
+        table = tk.Frame(body, bg=PAPER, highlightbackground=LINE, highlightthickness=1)
+        table.pack(side='left', fill='both', expand=True)
+        self.table_frame = table
+        self.columns = [('ssid', '网络名称'), ('security', '认证方式'), ('status', '检查结果')]
+        tree = self.tree = ttk.Treeview(
+            table,
+            columns=[k for k, _ in self.columns],
+            height=5,
+            show='tree headings',
+            selectmode='none',
+            takefocus=True,
+        )
+        scroll = ttk.Scrollbar(table, orient='vertical', command=tree.yview)
+        tree.configure(yscrollcommand=scroll.set)
+        scroll.pack(side='right', fill='y')
+        tree.pack(fill='both', expand=True)
+        tree.column('#0', width=44, minwidth=40, stretch=False, anchor='center')
+        tree.heading('#0', text='全选', command=self.toggle_all)
+        for i, (key, title) in enumerate(self.columns):
+            tree.heading(
+                key, text=title + (' ↑' if i == 0 else ''), anchor='w', command=lambda i=i: self.sort(i)
+            )
+            tree.column(key, width=[150, 120, 144][i], minwidth=[80, 80, 105][i], stretch=True, anchor='w')
+        tree.tag_configure('alternate', background='#F7FAFA')
+        tree.tag_configure('issue', foreground=WARN)
+        self.off = icon(tree, 'box', '#90A7AF', 20)
+        self.on = icon(tree, 'checked', TEAL, 20)
+        for i, key in enumerate(self.visible):
+            name, security, status = self.index.values[key]
+            tags = ['alternate'] if i % 2 else []
+            if key in self.problems:
+                tags.append('issue')
+            compact = security.replace('-Personal', '').replace(', ', ' / ')
+            tree.insert('', 'end', iid=key, image=self.off, values=(name, compact, status), tags=tags)
+        self.empty = label(table, '没有匹配的网络\n请更换关键词或重置筛选', color=MUTED, justify='center')
+        self.narrow = None
 
-    def sort(column):
-        nonlocal sort_column, reverse
-        reverse = not reverse if column == sort_column else False
-        sort_column = column
-        for i, (key, title, _) in enumerate(columns):
-            arrow = (' ▼' if reverse else ' ▲') if i == column else ''
-            tree.heading(key, text=title + arrow)
-        refresh()
+        def resize(event):
+            narrow = event.width < 788 or event.height < 324
+            if narrow != self.narrow:
+                self.narrow = narrow
+                self.position_details()
 
-    def reset_filters(*_):
-        query.set('')
-        same_name.set(False)
-        refresh()
-        return 'break'
+        body.bind('<Configure>', resize)
 
-    def select_all(*_):
-        if pending is not None:
-            refresh()
-        tree.selection_set(visible)
-        feedback()
-        return 'break'
+    def new_details(self):
+        box = self.detail_body
+        row = ttk.Frame(box)
+        row.pack(fill='x')
+        label(row, '网络详情', 11, True).pack(side='left')
+        ttk.Button(row, text='关闭', command=self.dismiss, style='Quiet.TButton', padding=(6, 4)).pack(
+            side='right'
+        )
+        self.name = label(box, size=12, bold=True, anchor='w', justify='left', wraplength=194)
+        self.name.pack(fill='x', pady=(12, 6))
+        self.security = label(box, size=9, color=MUTED, wraplength=194, justify='left')
+        self.security.pack(anchor='w')
+        self.passwd = ttk.Entry(box, font=('Consolas', 11), state='readonly', width=15)
+        self.passwd.pack(fill='x', pady=(14, 4))
+        act = ttk.Frame(box)
+        act.pack(fill='x')
+        self.reveal = ttk.Button(
+            act, text='显示密码', style='Quiet.TButton', command=self.toggle_key, padding=(6, 6)
+        )
+        self.reveal.pack(side='left')
+        self.copy = ttk.Button(act, text='复制', command=self.copy_key, padding=(9, 6))
+        self.copy.pack(side='right')
+        self.note = label(box, size=9, color=MUTED, wraplength=190, justify='left')
+        self.note.pack(anchor='w', pady=(12, 0))
+        self.revealed = False
 
-    def clear_selection(*_):
-        hidden_selection.clear()
-        tree.selection_set(())
-        feedback()
-        return 'break'
-
-    def show_key():
-        if workbench.busy:
+    def position_details(self):
+        if not self.current:
             return
-        if pending is not None:
-            refresh()
-        selected = tree.selection()
-        if len(selected) == 1 and not hidden_selection:
-            messagebox.showinfo('所选网络的密钥', by_id[selected[0]]['password'] or '此条没有密钥。',
-                                parent=workbench.root)
+        if self.narrow:
+            self.detail.pack_forget()
+            self.detail.place(relx=1, rely=0, anchor='ne', relheight=1, width=238)
+            self.detail.lift()
+        else:
+            self.detail.place_forget()
+            self.detail.pack(side='right', fill='y', padx=(12, 0), before=self.table_frame)
 
-    def selection():
-        if workbench.busy:
-            return set()
-        if pending is not None:
-            refresh()
-        selected = hidden_selection.union(tree.selection())
-        if hidden_selection and not messagebox.askyesno(
-                '确认选择范围',
-                f'已选 {len(selected)} 条，其中 {len(hidden_selection)} 条被当前筛选隐藏。'
-                '继续处理全部已选网络？\n只处理当前匹配项时，请先清空选择。',
-                parent=workbench.root):
-            return set()
-        return selected or set(visible)
+    def details(self, key):
+        self.hide_password()
+        self.current = key
+        self.tree.selection_set(key)
+        name, sec, status = self.index.values[key]
+        row = self.by_id[key]
+        self.name.configure(text=name if len(name) <= 34 else name[:33] + '…')
+        self.security.configure(text=sec + ('  · 隐藏网络' if row['hidden'] else ''))
+        has = bool(row['password'] and row['password'] != '*')
+        self.set_key('••••••••' if has else '没有可用密码')
+        for button in (self.reveal, self.copy):
+            button.state(['!disabled' if has else 'disabled'])
+        self.copy.configure(text='复制')
+        self.note.configure(
+            text={
+                '需手动核对': '请在手机上检查认证类型和证书。',
+                '密码冲突': '同一名称有不同密码，请核对后再勾选。',
+                '扫码仅兼容 WPA2': '扫码将使用 WPA2 兼容配置。',
+                '仅 App 候选': '仅可尝试 App 导入，请先核对手机兼容性。',
+            }.get(status, status)
+        )
+        self.position_details()
 
-    def make_pdf():
-        selected = selection()
+    def dismiss(self):
+        self.hide_password()
+        self.detail.pack_forget()
+        self.detail.place_forget()
+        self.current = None
+        self.tree.selection_set(())
+
+    def set_key(self, text):
+        self.passwd.configure(state='normal')
+        self.passwd.delete(0, 'end')
+        self.passwd.insert(0, text)
+        self.passwd.configure(state='readonly')
+
+    def hide_password(self):
+        if self.revealed:
+            self.revealed = False
+            self.set_key('••••••••')
+            self.reveal.configure(text='显示密码')
+
+    def toggle_key(self):
+        if self.revealed:
+            self.hide_password()
+        elif self.current:
+            self.revealed = True
+            self.set_key(self.by_id[self.current]['password'])
+            self.reveal.configure(text='隐藏密码')
+
+    def copy_key(self):
+        if self.current:
+            self.parent.clipboard_clear()
+            self.parent.clipboard_append(self.by_id[self.current]['password'])
+            self.copy.configure(text='已复制')
+            self.app.status.set('已复制到系统剪贴板。请留意剪贴板历史记录和跨设备同步。')
+
+    def on_click(self, event):
+        key = self.tree.identify_row(event.y)
+        if not key or self.tree.identify_region(event.x, event.y) not in ('cell', 'tree'):
+            return
+        self.tree.focus_set()
+        self.tree.focus(key)
+        if self.tree.identify_column(event.x) == '#0':
+            self.toggle(key)
+        else:
+            self.details(key)
+        return 'break'
+
+    def on_space(self, _):
+        if self.visible:
+            self.toggle(self.tree.focus() or self.visible[0])
+        return 'break'
+
+    def on_arrow(self, event):
+        if self.visible:
+            focus = self.tree.focus()
+            pos = self.visible.index(focus) if focus in self.visible_set else -1
+            pos = {'Up': pos - 1, 'Down': pos + 1, 'Home': 0, 'End': len(self.visible) - 1}[event.keysym]
+            key = self.visible[max(0, min(len(self.visible) - 1, pos))]
+            self.tree.focus(key)
+            self.tree.see(key)
+            self.details(key)
+        return 'break'
+
+    def toggle(self, key):
+        if self.app.busy or key not in self.visible_set:
+            return
+        self.tree.focus(key)
+        self.checked.symmetric_difference_update((key,))
+        self.tree.item(key, image=self.on if key in self.checked else self.off)
+
+        self.feedback()
+
+    def set_checked(self, keys):
+        if self.app.busy:
+            return
+        for key in self.checked ^ keys:
+            self.tree.item(key, image=self.on if key in keys else self.off)
+        self.checked = keys
+
+        self.feedback()
+
+    def select_all(self, *_):
+        self.flush()
+        self.set_checked(self.checked | self.visible_set)
+        return 'break'
+
+    def toggle_all(self):
+        self.flush()
+        if self.visible_set <= self.checked:
+            self.set_checked(self.checked - self.visible_set)
+        else:
+            self.select_all()
+
+    def keep_visible(self):
+        self.flush()
+        self.set_checked(self.checked & self.visible_set)
+
+    def clear_selection(self, *_):
+        self.set_checked(set())
+        return 'break'
+
+    def schedule(self, *_):
+        if self.pending is None:
+            self.pending = self.tree.after_idle(self.refresh)
+
+    def flush(self):
+        if self.pending is not None:
+            self.refresh()
+
+    def set_filter(self, key):
+        self.filter = key
+        for k, b in self.filters.items():
+            b.configure(style='Picked.TButton' if k == key else 'TButton')
+        self.refresh()
+
+    def reset_filters(self, *_):
+        self.query.set('')
+        self.set_filter('all')
+        return 'break'
+
+    def sort(self, i):
+        self.reverse = not self.reverse if i == self.column else False
+        self.column = i
+        for j, (key, title) in enumerate(self.columns):
+            suffix = (' ↓' if self.reverse else ' ↑') if i == j else ''
+            self.tree.heading(key, text=title + suffix)
+        self.refresh()
+
+    def refresh(self):
+        if self.pending is not None:
+            self.tree.after_cancel(self.pending)
+            self.pending = None
+        self.placeholder()
+        matches = self.index.matching(self.query.get(), self.filter == 'same', self.column, self.reverse)
+        if self.filter in ('qr', 'check'):
+            allowed = self.scannable if self.filter == 'qr' else self.problems
+            matches = [k for k in matches if k in allowed]
+        if matches != self.visible:
+            self.visible = matches
+            self.visible_set = set(matches)
+            self.tree.set_children('', *matches)
+
+            if self.current and self.current not in self.visible_set:
+                self.dismiss()
+            if self.tree.focus() not in self.visible_set:
+                self.tree.focus('')
+                self.tree.yview_moveto(0)
+        self.feedback()
+
+    def feedback(self):
+        count = len(self.checked)
+        hidden = len(self.checked - self.visible_set)
+        text = f'已选 {count} / {len(self.records)}'
+        if hidden:
+            text += f'    含隐藏 {hidden} 条'
+            self.only.pack(side='left')
+        else:
+            self.only.pack_forget()
+            text += f'    匹配 {len(self.visible)} 条'
+        self.summary.configure(text=text, fg=WARN if hidden else TEAL)
+        self.tree.heading(
+            '#0', text='', image=self.on if self.visible and self.visible_set <= self.checked else self.off
+        )
+        if self.visible:
+            self.empty.place_forget()
+        else:
+            self.empty.place(relx=0.5, rely=0.5, anchor='center')
+        self.go.configure(text=f'迁移所选  ({count})  →' if count else '请先勾选网络')
+        self.enable_actions()
+        self.app.selection_changed(count)
+
+    def enable_actions(self):
+        self.export.state(['disabled' if self.app.busy else '!disabled'])
+        for b in (self.go, self.clear, self.only):
+            b.state(['disabled' if self.app.busy or not self.checked else '!disabled'])
+
+    def selected(self):
+        self.flush()
+        if self.app.busy or not self.checked:
+            return []
+        hidden = len(self.checked - self.visible_set)
+        if hidden and not messagebox.askyesno(
+            '确认选择范围',
+            f'已勾选 {len(self.checked)} 条，其中 {hidden} 条不在当前筛选结果中。继续处理全部已选网络？',
+            parent=self.app.root,
+        ):
+            return []
+        return [r for r in self.records if r['id'] in self.checked]
+
+    def migrate(self):
+        rows = self.selected()
+        if rows:
+            self.app.transfer_rows(rows)
+
+    def export_options(self):
+        self.app.file_menu(self.export)
+
+    def make_pdf(self):
+        selected = {r['id'] for r in self.selected()}
         if not selected:
             return
-        target = filedialog.asksaveasfilename(parent=workbench.root, defaultextension='.pdf', filetypes=[('PDF', '*.pdf')])
-        if target:
+        name = filedialog.asksaveasfilename(
+            parent=self.app.root, defaultextension='.pdf', filetypes=[('PDF', '*.pdf')]
+        )
+        if name:
+
             def done(result):
-                workbench.status.set(f"PDF 已生成 {result['qr_count']} 张二维码，共 {result['pages']} 页。"
-                                     f"所选中另有 {len(selected) - result['qr_count']} 条无法生成二维码。")
-                workbench.open_path(Path(target))
+                self.app.status.set(
+                    f"已生成 {result['qr_count']} 张二维码，共 {result['pages']} 页。另有 {len(selected)-result['qr_count']} 条无法扫码。"
+                )
+                self.app.open_path(Path(name))
 
-            workbench.task(f'正在排版 PDF（{len(selected)} 条）…',
-                           lambda: export_pdf(run, target, selected, preview=records if run is None else None),
-                           done)
+            run = self.app.run_path
+            self.app.task(
+                '正在排版 PDF…',
+                lambda: export_pdf(run, name, selected, preview=self.records if run is None else None),
+                done,
+            )
 
-    def export_selected(migrate=False):
-        selected = selection()
-        if not selected:
+    def export_selected(self):
+        rows = self.selected()
+        if not rows or not messagebox.askyesno(
+            '导出所选网络',
+            f'将为 {len(rows)} 条网络生成含密码的 JSON、CSV、二维码和离线清单，保存在本机 runs 文件夹。继续？',
+            parent=self.app.root,
+        ):
             return
         output = new_run()
+        source = self.app.run_summary['source_content_sha256']
+        digest = hashlib.sha256(
+            (source + ':' + ','.join(sorted(r['id'] for r in rows))).encode()
+        ).hexdigest()
 
-        def work():
-            rows = [row for row in records if row['id'] in selected]
-            source = workbench.result_digest(run)
-            digest = hashlib.sha256((source + ':' + ','.join(sorted(selected))).encode()).hexdigest()
-            return rows, export_run(rows, output, digest, 'selected')
+        def done(summary):
+            self.app.cached_selection = tuple(r['id'] for r in rows), output, summary
+            self.app.status.set('已导出所选网络。' + str(output.resolve()))
+            self.app.open_path(output)
 
-        def done(result):
-            rows, summary = result
-            if migrate:
-                workbench.use_subset(rows, output, summary)
-            else:
-                workbench.open_path(output)
+        self.app.task('正在导出所选网络…', lambda: export_run(rows, output, digest, 'selected'), done)
 
-        workbench.task(f'正在导出 {len(selected)} 条网络…', work, done)
-
-    def button(parent, label, command):
-        widget = ttk.Button(parent, text=label, command=command)
-        widget.pack(side='left', padx=(0, 5))
-        return widget
-
-    button(controls, '重置筛选', reset_filters)
-    all_button = button(controls, '全选匹配', select_all)
-    clear_button = button(controls, '清空选择', clear_selection)
-    password_button = button(actions, '查看密码', show_key)
-    batch_buttons = [button(actions, '导出所选', export_selected), button(actions, '生成 PDF', make_pdf),
-                     button(actions, '迁移所选 →', lambda: export_selected(True))]
-    summary = ttk.Label(actions)
-    summary.pack(side='right')
-    for i, (key, title, width) in enumerate(columns):
-        tree.heading(key, text=title + (' ▲' if i == 0 else ''), anchor='w', command=lambda column=i: sort(column))
-        tree.column(key, width=width)
-    tree.tag_configure('alternate', background='#f1f6fa')
-    tree.tag_configure('conflict', foreground='#914609')
-    for i, key in enumerate(visible):
-        tags = ['alternate'] if i % 2 else []
-        if index.values[key][2] in ('密码冲突', '同名不同配置', '同名不同认证', '需补全密钥', '需手动核对'):
-            tags.append('conflict')
-        tree.insert('', 'end', iid=key, values=index.values[key], tags=tags)
-    feedback()
-    query_trace = query.trace_add('write', schedule)
-    same_name_trace = same_name.trace_add('write', schedule)
-
-    def dispose(_event):
-        # Replacing a backup destroys these widgets. Release the callbacks
-        # that would otherwise retain the old records in the Tcl interpreter.
-        if pending is not None:
-            tree.after_cancel(pending)
-        query.trace_remove('write', query_trace)
-        same_name.trace_remove('write', same_name_trace)
-
-    entry.bind('<Escape>', reset_filters)
-    tree.bind('<Control-a>', select_all)
-    tree.bind('<Escape>', clear_selection)
-    tree.bind('<<TreeviewSelect>>', feedback)
-    tree.bind('<Destroy>', dispose)
+    def dispose(self, _):
+        if self.pending is not None:
+            self.tree.after_cancel(self.pending)
+        self.query.trace_remove('write', self.trace)

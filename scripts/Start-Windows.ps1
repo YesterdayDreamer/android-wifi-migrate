@@ -41,7 +41,7 @@ if (-not (Test-Path -LiteralPath $environmentPython)) {
     & $Python -m venv (Join-Path $project '.venv')
     if ($LASTEXITCODE -ne 0) { throw '独立环境创建失败。' }
 }
-& $environmentPython -c "import importlib.util,sys;sys.exit(0 if all(importlib.util.find_spec(n) is not None for n in ('qrcode','png','Crypto')) else 1)"
+& $environmentPython -c "import importlib.util,sys;sys.exit(0 if all(importlib.util.find_spec(n) is not None for n in ('qrcode','png','Crypto','PIL')) else 1)"
 if ($LASTEXITCODE -ne 0) {
     & $environmentPython -m pip install --disable-pip-version-check -r (Join-Path $project 'requirements.txt')
     if ($LASTEXITCODE -ne 0) {

@@ -89,8 +89,12 @@ def build(output):
         dlls = Path(sys.base_prefix)/'Library/bin'
         if dlls.is_dir():
             env['PATH'] = str(dlls) + os.pathsep + env['PATH']
+        sys.path.insert(0, str(ROOT/'src'))
+        from wifi_migrate.skin import glyph
+        badge = stage/'wifi.ico'
+        glyph('wifi','#FFFFFF',128,'#087F73').save(badge, sizes=[(n,n) for n in (16,24,32,48,64,128)])
         subprocess.run([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--onedir', '--windowed',
-                        '--noupx', '--log-level', 'WARN', '--name', NAME,
+                        '--noupx', '--log-level', 'WARN', '--name', NAME, '--icon', badge,
                         '--workpath', stage/'analysis', '--distpath', stage/'dist', '--specpath', stage,
                         '--paths', ROOT/'src', ROOT/'scripts/windows_app.py'], cwd=stage, env=env, check=True)
         app = stage/'dist'/NAME

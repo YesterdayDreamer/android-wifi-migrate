@@ -10,13 +10,24 @@ def smoke_test(root):
     import tkinter as tk
     from Crypto.Cipher import AES
     from wifi_migrate.gui import Workbench
-    from wifi_migrate.workflow import convert_run
+    from wifi_migrate.workflow import convert_run, preview_run
     from wifi_migrate.pdf import export_pdf
 
     window = tk.Tk()
     window.withdraw()
     try:
         app = Workbench(window)
+        app.read_done(preview_run(root/'examples/synthetic-settings.xml'))
+        app.catalog.set_filter('qr')
+        app.catalog.select_all()
+        app.catalog.migrate()
+        app.scan._reveal()
+        if app.run_path is not None or app.scan._image is None or len(app.records) != 5:
+            raise RuntimeError('In-memory scanning failed.')
+        app.show_catalog()
+        if app.scan._image is not None or len(app.catalog.checked) != 5:
+            raise RuntimeError('Returning from scanning failed.')
+        app.clear_result()
         with tempfile.TemporaryDirectory(dir=root, prefix='test-') as directory:
             output = Path(directory) / 'result'
             result = convert_run(root / 'examples/synthetic-settings.xml', output)

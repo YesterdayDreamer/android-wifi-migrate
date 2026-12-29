@@ -6,22 +6,16 @@
 >
 > [WiFi Password Manager · GitHub](https://github.com/Khh-vu/wifi-password-manager) · [F-Droid](https://f-droid.org/packages/io.github.wifi_password_manager/) · [Shizuku](https://github.com/RikkaApps/Shizuku)
 
-**跨品牌 Android Wi-Fi 迁移工具 · 0.4.0 Beta**
+**跨品牌 Android Wi-Fi 迁移工具 · 0.5 本机试用版**
 
-在 Windows 上整理多种备份、检查冲突并选择要迁移的网络。适合两台手机需要不同恢复方式、想合并多份备份，或手头只有旧 ADB 备份及 Windows WLAN 配置的情况。
+本地预览分支。当前 GitHub 公开版仍为 0.4.0 Beta。
 
 ## 快速开始
 
-**[下载 Windows x64 免安装版](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/download/v0.4.0-beta/android-wifi-migrate-v0.4.0-beta-windows-x64.zip)** · [源码包](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/download/v0.4.0-beta/android-wifi-migrate-v0.4.0-beta-source.zip) · [全部附件和校验值](https://github.com/YesterdayDreamer/android-wifi-migrate/releases/tag/v0.4.0-beta)
-
-1. 把 Windows ZIP 完整解压到可写的文件夹，保留旁边的 `_internal` 目录，双击 **WiFi-Migrate.exe**。已包含 Python、二维码和 PDF 依赖。此测试版未做代码签名。
-2. 首次使用可点「试用示例」，用 8 条虚构网络熟悉界面。已有文件可点 **仅预览**，先在内存中检查、合并和筛选，避免自动生成整份明文备份。
-3. 选中要迁移的网络，再点「迁移所选」。没有选中时使用全部筛选结果。跨筛选保留选择，存在隐藏的已选记录时会先提示。
-4. 想直接导出完整结果，可用「打开备份」。本地文件在 `runs/` 中，请妥善保管。清空列表不会删除文件。
-
-**源码启动**需要带 Tkinter 的 Python 3.10 或更新版本。解压源码包后双击 **Start.cmd**，首次启动在项目内创建独立环境并下载安装基础依赖。PDF 为可选功能，在源码目录运行 `.\.venv\Scripts\python.exe -m pip install -e ".[pdf]"`。
-
-仅连接手机时需要 ADB。可选择已有工具，或按需从 Google 下载。详见[操作指南](docs/toolkit.md)。
+1. 完整解压 Windows 免安装包并运行 WiFi-Migrate.exe。源码版运行 Start.cmd。
+2. 导入备份或试用 8 条示例。文件默认仅在内存中读取。
+3. 明确勾选要迁移的网络，点击「迁移所选」。可在应用内直接扫码，或在「导出与管理」中按需保存文件。
+4. 批量导入需选择合适的迁移方式，手机保存和自动重连需在手机上核对。详见[操作指南](docs/toolkit.md)。
 
 ## 界面预览
 
